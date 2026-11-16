@@ -1,0 +1,18 @@
+# Dependencias
+node_modules/
+**/node_modules/
+
+# Secretos y configuración local
+.env
+**/.env
+*.local
+
+# Herramientas locales (cloudflared ~53 MB y logs del túnel)
+tools/cloudflared.exe
+tools/*.log
+tools/tunnel.pid
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db

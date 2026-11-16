@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#10213D" />
+  <meta name="description" content="Panel del Jefe de AlohaWin Inventario: ventas estimadas, semáforo de stock, productos, alertas y equipo." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AlohaWin" />
+  <meta name="alohawin-api" content="" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="icons/favicon.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <title>AlohaWin Inventario</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 10.8 12 3l9 7.8V21a1 1 0 0 1-1 1h-5.2v-6.4H9.2V22H4a1 1 0 0 1-1-1z"/>
+    </symbol>
+    <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m3.5 7.4 8.5-4 8.5 4v9.2l-8.5 4-8.5-4z"/><path d="m3.8 7.6 8.2 4 8.2-4"/><path d="M12 11.6v9"/>
+    </symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 8.5a6 6 0 1 0-12 0c0 6.6-3 6.8-3 8.5h18c0-1.7-3-1.9-3-8.5"/><path d="M9.8 21h4.4"/>
+    </symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.5-3.4 3-5.2 6.2-5.2s5.7 1.8 6.2 5.2"/>
+      <path d="M16.2 5.2a3.1 3.1 0 0 1 0 6"/><path d="M17.8 14.9c2.2.4 3.6 2.1 3.9 4.6"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+      <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 6 6 6-6 6"/>
+    </symbol>
+  </svg>
+
+  <div class="stage">
+    <div class="phone">
+      <div class="viewport" id="viewport" role="main">
+        <!-- ============================ INICIO ============================ -->
+        <section class="screen active" data-screen="home" aria-label="Inicio">
+          <header class="screen-head">
+            <div>
+              <h1 id="home-greeting">Hola</h1>
+              <p class="head-sub" id="home-sub">Cargando tu inventario…</p>
+            </div>
+            <div class="head-actions">
+              <button class="icon-btn" id="refresh-btn" aria-label="Actualizar datos">
+                <svg><use href="#i-refresh"/></svg>
+              </button>
+              <button class="avatar" id="avatar-btn" aria-label="Abrir mi cuenta">··</button>
+            </div>
+          </header>
+
+          <button class="home-alert" id="home-alert" hidden>
+            <span class="home-alert-icon">!</span>
+            <span class="home-alert-copy">
+              <strong id="home-alert-title">Alerta de inventario</strong>
+              <small id="home-alert-body">Revisa las alertas del día.</small>
+            </span>
+            <span class="chev">›</span>
+          </button>
+
+          <section class="hero" aria-label="Resumen de ventas de hoy">
+            <div class="hero-top">
+              <span class="eyebrow">Resumen de hoy</span>
+              <span class="hero-chip" id="hero-variation">—</span>
+            </div>
+            <div class="hero-value" id="hero-value">0 <small>bebidas vendidas</small></div>
+            <p class="hero-copy" id="hero-copy">Aún no hay conteos de apertura y cierre para hoy.</p>
+            <div class="hero-foot">
+              <p>Apertura + entradas − cierre − mermas</p>
+              <button type="button" data-info="calculation">¿Cómo lo calculamos?</button>
+            </div>
+          </section>
+
+          <section class="kpi-grid" aria-label="Indicadores del día">
+            <article class="kpi-card">
+              <span class="kpi-label">Alertas abiertas</span>
+              <strong class="kpi-value" id="kpi-alerts">0</strong>
+              <span class="kpi-note" id="kpi-alerts-note">Sin pendientes</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Productos activos</span>
+              <strong class="kpi-value" id="kpi-products">0</strong>
+              <span class="kpi-note" id="kpi-products-note">En el catálogo</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Stock crítico</span>
+              <strong class="kpi-value kpi-red" id="kpi-stock">0</strong>
+              <span class="kpi-note">Requieren pedido</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Equipo</span>
+              <strong class="kpi-value" id="kpi-team">0</strong>
+              <span class="kpi-note" id="kpi-team-note">Empleados activos</span>
+            </article>
+          </section>
+
+          <section class="card" aria-labelledby="stock-title">
+            <div class="card-head">
+              <div>
+                <h2 id="stock-title">Stock por estado</h2>
+                <p id="stock-sub">Semáforo de tus productos</p>
+              </div>
+              <button class="link-btn" data-go="inventory">Ver productos</button>
+            </div>
+            <div class="stock-bars" id="stock-bars"></div>
+            <div class="stock-legend">
+              <span><i class="dot dot-red"></i>Rojo</span>
+              <span><i class="dot dot-amber"></i>Amarillo</span>
+              <span><i class="dot dot-green"></i>Verde</span>
+              <span><i class="dot dot-gray"></i>Sin datos</span>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="progress-title">
+            <div class="card-head">
+              <div>
+                <h2 id="progress-title">Conteos de hoy</h2>
+                <p id="progress-sub">Apertura, entradas y cierre</p>
+              </div>
+            </div>
+            <div class="progress-list" id="progress-list"></div>
+          </section>
+
+          <section class="card" aria-labelledby="top-title">
+            <div class="card-head">
+              <div>
+                <h2 id="top-title">Más vendidas hoy</h2>
+                <p>Estimado por conteos</p>
+              </div>
+            </div>
+            <div class="top-list" id="top-list"></div>
+          </section>
+        </section>
+
+        <!-- ========================== INVENTARIO ========================== -->
+        <section class="screen" data-screen="inventory" aria-label="Inventario">
+          <header class="screen-head">
+            <div>
+              <h1>Inventario</h1>
+              <p class="head-sub" id="inventory-sub">Productos del catálogo</p>
+            </div>
+            <button class="icon-btn" id="add-product" aria-label="Agregar producto">
+              <svg><use href="#i-plus"/></svg>
+            </button>
+          </header>
+
+          <label class="search-box">
+            <svg><use href="#i-search"/></svg>
+            <input id="product-search" type="search" placeholder="Buscar por nombre o SKU" autocomplete="off" />
+          </label>
+
+          <div class="chips" id="category-chips"></div>
+          <div class="list" id="product-list"></div>
+        </section>
+
+        <!-- ============================ ALERTAS =========================== -->
+        <section class="screen" data-screen="alerts" aria-label="Alertas">
+          <header class="screen-head">
+            <div>
+              <h1>Alertas</h1>
+              <p class="head-sub" id="alerts-sub">Descuadres entre cierre y apertura</p>
+            </div>
+            <button class="icon-btn" id="alerts-refresh" aria-label="Actualizar alertas">
+              <svg><use href="#i-refresh"/></svg>
+            </button>
+          </header>
+          <div class="segmented" id="alert-filters" role="tablist">
+            <button class="seg is-active" data-alert-filter="OPEN" role="tab" aria-selected="true">Abiertas</button>
+            <button class="seg" data-alert-filter="ALL" role="tab" aria-selected="false">Todas</button>
+            <button class="seg" data-alert-filter="CLOSED" role="tab" aria-selected="false">Cerradas</button>
+          </div>
+          <div class="list" id="alert-list"></div>
+        </section>
+
+        <!-- ============================= EQUIPO =========================== -->
+        <section class="screen" data-screen="team" aria-label="Equipo">
+          <header class="screen-head">
+            <div>
+              <h1>Equipo</h1>
+              <p class="head-sub" id="team-sub">Usuarios creados por el dueño</p>
+            </div>
+            <button class="icon-btn" id="add-user" aria-label="Agregar usuario">
+              <svg><use href="#i-plus"/></svg>
+            </button>
+          </header>
+          <div class="list" id="team-list"></div>
+        </section>
+      </div>
+
+      <nav class="tabbar" id="tabbar" aria-label="Navegación principal" hidden>
+        <button class="tab active" data-tab="home" aria-current="page">
+          <svg><use href="#i-home"/></svg><span>Inicio</span>
+        </button>
+        <button class="tab" data-tab="inventory">
+          <svg><use href="#i-box"/></svg><span>Inventario</span>
+        </button>
+        <button class="tab" data-tab="alerts">
+          <svg><use href="#i-bell"/></svg><span>Alertas</span>
+          <span class="tab-badge" id="tab-alert-badge" hidden>0</span>
+        </button>
+        <button class="tab" data-tab="team">
+          <svg><use href="#i-users"/></svg><span>Equipo</span>
+        </button>
+      </nav>
+
+      <!-- ============================ LOGIN ============================= -->
+      <div class="overlay login-overlay" id="login-overlay">
+        <div class="login-card">
+          <img class="login-logo" src="icons/icon-192.png" alt="" width="64" height="64" />
+          <span class="eyebrow">AlohaWin Inventario</span>
+          <h1>Panel del Jefe</h1>
+          <p class="login-sub">Entra con el usuario que creó el dueño.</p>
+
+          <form id="login-form" novalidate>
+            <label class="field">
+              <span>Usuario</span>
+              <input class="input" id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+            </label>
+            <label class="field">
+              <span>Contraseña</span>
+              <span class="password-wrap">
+                <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required />
+                <button class="password-toggle" id="toggle-password" type="button" aria-label="Mostrar contraseña">Ver</button>
+              </span>
+            </label>
+            <p class="form-error" id="login-error" role="alert" hidden></p>
+            <button class="btn btn-primary btn-block" id="login-submit" type="submit">Entrar</button>
+          </form>
+
+          <p class="login-hint">No hay registro público: las cuentas las crea el dueño desde Equipo.</p>
+          <button class="link-btn login-install" type="button" id="login-install">Instalar en el iPhone</button>
+          <p class="login-foot">v1.1 · <span id="login-api">API</span></p>
+        </div>
+      </div>
+
+      <!-- ============================ HOJA ============================== -->
+      <div class="overlay" id="sheet-overlay" hidden>
+        <div class="sheet-wrap">
+          <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+            <div class="sheet-grab"></div>
+            <div class="sheet-head">
+              <div>
+                <h2 id="sheet-title">Título</h2>
+                <p class="sheet-sub" id="sheet-sub"></p>
+              </div>
+              <button class="sheet-close" id="sheet-close" aria-label="Cerrar">×</button>
+            </div>
+            <div class="sheet-body" id="sheet-body"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =========================== MODAL ============================== -->
+      <div class="overlay" id="modal-overlay" hidden>
+        <div class="modal-wrap">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div class="modal-head">
+              <h2 id="modal-title">Confirmar</h2>
+              <p id="modal-sub"></p>
+            </div>
+            <div id="modal-body"></div>
+            <div class="modal-actions" id="modal-actions"></div>
+            <button class="modal-close" id="modal-close" aria-label="Cerrar">×</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================== INSTALAR ============================ -->
+      <div class="install-banner" id="install-banner" hidden>
+        <img class="install-icon" src="icons/icon-192.png" alt="" width="38" height="38" />
+        <div class="install-copy">
+          <strong>Instala AlohaWin</strong>
+          <span>Úsala como app, sin tienda</span>
+        </div>
+        <button class="install-cta" id="install-open" type="button">Instalar</button>
+        <button class="install-dismiss" id="install-dismiss" aria-label="Cerrar aviso de instalación">×</button>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

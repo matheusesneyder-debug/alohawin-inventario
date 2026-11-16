@@ -1,0 +1,77 @@
+# ============================================================================
+# AlohaWin · Blueprint de Render
+#
+# Crea un servicio web con Docker y una base PostgreSQL.
+# Antes de desplegar:
+#   1. Sube el repositorio a GitHub (Render despliega desde Git).
+#   2. Render > New > Blueprint > elige el repositorio.
+#   3. Completa los secretos marcados con sync: false:
+#        SIGNING_PRIVATE_KEY_PEM  (obligatorio en producción)
+#        WHATSAPP_PHONE_NUMBER_ID y WHATSAPP_ACCESS_TOKEN (cuando tengas Meta)
+#   4. Tras el primer deploy, abre la Shell del servicio y ejecuta:
+#        cd backend && npm run seed
+#   5. Cambia la contraseña del dueño desde la PWA.
+#
+# Nota sobre planes:
+#   · plan: free sirve para probar, pero el servicio se duerme por inactividad
+#     y los workers de WhatsApp/outbox se detienen. Para alertas reales usa
+#     plan: starter o superior.
+#   · La base free de Render caduca; para el piloto usa una base de pago.
+# ============================================================================
+
+services:
+  - type: web
+    name: alohawin
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: alohawin-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SIGNING_PRIVATE_KEY_PEM
+        sync: false
+      - key: SIGNING_KEY_ID
+        value: 2026-11
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: WORKERS_ENABLED
+        value: "true"
+      - key: WHATSAPP_ENABLED
+        value: "true"
+      # Empieza en dry-run; cambia a "false" cuando Meta esté configurado.
+      - key: WHATSAPP_DRY_RUN
+        value: "true"
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_TEMPLATE_NAME
+        value: alohawin_alerta_descuadre
+      - key: WHATSAPP_TEMPLATE_LANGUAGE
+        value: es_MX
+      - key: WHATSAPP_API_VERSION
+        value: v21.0
+      - key: WHATSAPP_MIN_SEVERITY
+        value: HIGH
+      - key: WHATSAPP_DEFAULT_COUNTRY_CODE
+        value: "52"
+
+databases:
+  - name: alohawin-db
+    plan: free
+    databaseName: alohawin
+    user: alohawin
+    region: oregon

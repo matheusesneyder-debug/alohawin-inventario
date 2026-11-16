@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#10213D" />
+  <meta name="description" content="Prototipo interactivo del panel del Jefe de AlohaWin Inventario: ventas estimadas, semáforo de stock, alertas, pedidos y precisión del equipo." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AlohaWin" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="icons/favicon.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <title>AlohaWin · Panel del Jefe (prototipo)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 10.8 12 3l9 7.8V21a1 1 0 0 1-1 1h-5.2v-6.4H9.2V22H4a1 1 0 0 1-1-1z"/>
+    </symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 8.5a6 6 0 1 0-12 0c0 6.6-3 6.8-3 8.5h18c0-1.7-3-1.9-3-8.5"/>
+      <path d="M9.8 21h4.4"/>
+    </symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.5-3.4 3-5.2 6.2-5.2s5.7 1.8 6.2 5.2"/>
+      <path d="M16.2 5.2a3.1 3.1 0 0 1 0 6"/><path d="M17.8 14.9c2.2.4 3.6 2.1 3.9 4.6"/>
+    </symbol>
+    <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m3.5 7.4 8.5-4 8.5 4v9.2l-8.5 4-8.5-4z"/><path d="m3.8 7.6 8.2 4 8.2-4"/><path d="M12 11.6v9"/>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6z"/>
+    </symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+      <path d="M4 6h16M7 12h10M10 18h4"/>
+    </symbol>
+  </svg>
+
+  <div class="stage">
+    <div class="demo-bar">
+      <div>
+        <div class="eyebrow">Prototipo interactivo</div>
+        <p>Panel del Jefe · AlohaWin</p>
+      </div>
+      <div class="demo-actions">
+        <button data-demo-push>Simular push</button>
+        <button data-go-orders>Ver pedidos</button>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="status-icons" aria-hidden="true">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+          <svg width="15" height="11" viewBox="0 0 15 11" fill="currentColor"><path d="M7.5 10.5 9.7 8a3.2 3.2 0 0 0-4.4 0zM4 6.7a5.4 5.4 0 0 1 7 0l1.4-1.6a7.6 7.6 0 0 0-9.8 0zM1.3 3.9a9.8 9.8 0 0 1 12.4 0L15 2.2a12 12 0 0 0-15 0z"/></svg>
+          <svg width="23" height="11" viewBox="0 0 23 11" fill="none"><rect x=".6" y=".6" width="18.8" height="9.8" rx="2.6" stroke="currentColor" stroke-opacity=".45"/><rect x="2.3" y="2.3" width="14.5" height="6.4" rx="1.5" fill="currentColor"/><path d="M21 3.5v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" fill-opacity=".45"/></svg>
+        </span>
+      </div>
+
+      <div class="viewport" role="main">
+        <!-- ============================================================ -->
+        <!-- INICIO                                                        -->
+        <!-- ============================================================ -->
+        <section class="screen active" data-screen="home" aria-label="Inicio">
+          <header class="screen-head">
+            <div>
+              <h1>Buenos días, Marta</h1>
+              <p class="head-sub">Jueves 5 de noviembre · Almacén Centro</p>
+            </div>
+            <div class="head-actions">
+              <button class="icon-btn" id="bell-btn" aria-label="Notificaciones: 3 sin revisar">
+                <svg><use href="#i-bell"/></svg>
+                <span class="badge" id="bell-badge" data-alert-badge>3</span>
+              </button>
+              <button class="avatar" aria-label="Perfil de Marta (MP)">MP</button>
+            </div>
+          </header>
+
+          <button class="home-alert" data-go-alerts>
+            <span class="home-alert-icon">▲</span>
+            <span class="home-alert-copy">
+              <strong>1 alerta crítica sin revisar</strong>
+              <small>Faltan 5 unidades de Cerveza Club</small>
+            </span>
+            <span class="chev">›</span>
+          </button>
+
+          <section class="hero" aria-label="Resumen de ventas de hoy">
+            <div class="hero-top">
+              <span class="eyebrow">Resumen de hoy</span>
+              <span class="hero-chip">↗ 12%</span>
+            </div>
+            <div class="hero-value">128 <small>bebidas vendidas</small></div>
+            <p class="hero-copy">Hoy se vendieron <strong>128 bebidas</strong>. Esto representa un <strong>12% más</strong> que el jueves pasado.</p>
+            <div class="spark" aria-hidden="true">
+              <span style="height:38%"></span><span style="height:52%"></span><span style="height:44%"></span>
+              <span style="height:68%"></span><span style="height:60%"></span><span style="height:82%"></span>
+              <span class="today" style="height:100%"></span>
+            </div>
+            <div class="hero-foot">
+              <p>Apertura + entradas − cierre − mermas</p>
+              <button data-info="calculation">¿Cómo lo calculamos?</button>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="stock-title">
+            <div class="card-head">
+              <div>
+                <h2 id="stock-title">Stock por estado</h2>
+                <p>20 bebidas en tu almacén</p>
+              </div>
+              <button class="link-btn" data-go-orders>Ver pedidos</button>
+            </div>
+            <div class="donut-wrap">
+              <svg class="donut" viewBox="0 0 160 160" aria-label="Gráfico de stock por estado. Toca un segmento para ver las bebidas.">
+                <circle class="donut-bg" cx="80" cy="80" r="62"></circle>
+                <circle class="donut-seg" data-stock-seg="GREEN" cx="80" cy="80" r="62" pathLength="100" stroke="#2a9d6f" stroke-dasharray="60 100" stroke-dashoffset="0" tabindex="0" role="button" aria-label="12 bebidas saludables"></circle>
+                <circle class="donut-seg" data-stock-seg="YELLOW" cx="80" cy="80" r="62" pathLength="100" stroke="#d9952c" stroke-dasharray="25 100" stroke-dashoffset="-60" tabindex="0" role="button" aria-label="5 bebidas en cuidado"></circle>
+                <circle class="donut-seg" data-stock-seg="RED" cx="80" cy="80" r="62" pathLength="100" stroke="#b4232f" stroke-dasharray="15 100" stroke-dashoffset="-85" tabindex="0" role="button" aria-label="3 bebidas en estado crítico"></circle>
+              </svg>
+              <div class="donut-center">
+                <strong id="donut-number">20</strong>
+                <span id="donut-label">bebidas</span>
+              </div>
+            </div>
+            <div class="legend">
+              <button class="legend-btn" data-stock-status="GREEN"><span class="dot green"></span><strong>12</strong><span>Saludable</span></button>
+              <button class="legend-btn" data-stock-status="YELLOW"><span class="dot amber"></span><strong>5</strong><span>Cuidado</span></button>
+              <button class="legend-btn" data-stock-status="RED"><span class="dot red"></span><strong>3</strong><span>Crítico</span></button>
+            </div>
+            <p class="hint">Toca un color para ver qué bebidas requieren atención.</p>
+          </section>
+
+          <div class="section-title" id="suggestions">
+            <h2>Necesitan tu atención</h2>
+            <button class="link-btn" data-go-orders>Ver todo</button>
+          </div>
+
+          <article class="action-card" data-suggestion-card="coke">
+            <div class="action-top">
+              <span class="product-emoji" aria-hidden="true">🥤</span>
+              <div class="action-name"><h3>Coca-Cola 600 ml</h3><span>Refrescos</span></div>
+              <span class="status-pill red">▲ Crítico</span>
+            </div>
+            <p class="action-lead">Te quedan <strong>30 unidades</strong>: 3 días</p>
+            <p class="action-why">Vendes ~10 al día. El proveedor tarda 2 días; para cubrir 9 días, pide <strong>5 cajas</strong> (60 unidades).</p>
+            <div class="chips">
+              <span class="chip">Bebidas del Norte</span>
+              <span class="chip">Llega en 2 días</span>
+              <span class="chip">$1,800</span>
+            </div>
+            <div class="card-actions">
+              <button class="btn btn-primary" data-approve="coke">Aprobar y generar pedido</button>
+              <button class="link-btn" data-approve="coke">Ajustar</button>
+            </div>
+            <div class="card-done" hidden>
+              <span class="check">✓</span>
+              <span>Pedido <span class="js-order-number">#P-2026-0142</span> generado</span>
+              <button class="link-btn" data-go-orders>Ver pedido</button>
+            </div>
+          </article>
+
+          <article class="action-card" data-suggestion-card="club">
+            <div class="action-top">
+              <span class="product-emoji" aria-hidden="true">🍺</span>
+              <div class="action-name"><h3>Cerveza Club 355 ml</h3><span>Cervezas</span></div>
+              <span class="status-pill red">▲ Crítico</span>
+            </div>
+            <p class="action-lead">Te quedan <strong>16 unidades</strong>: 2 días</p>
+            <p class="action-why">Vendes ~8 al día. Para cubrir 9 días, pide <strong>3 cajas</strong> (72 unidades). Así llegas al fin de semana sin quedarte corto.</p>
+            <div class="chips">
+              <span class="chip">Distribuidora Central</span>
+              <span class="chip">Llega en 2 días</span>
+              <span class="chip">$1,296</span>
+            </div>
+            <div class="card-actions">
+              <button class="btn btn-primary" data-approve="club">Aprobar y generar pedido</button>
+              <button class="link-btn" data-approve="club">Ajustar</button>
+            </div>
+            <div class="card-done" hidden>
+              <span class="check">✓</span>
+              <span>Pedido <span class="js-order-number">#P-2026-0143</span> generado</span>
+              <button class="link-btn" data-go-orders>Ver pedido</button>
+            </div>
+          </article>
+
+          <div class="section-title">
+            <h2>Lo que pasó hoy</h2>
+            <button class="link-btn" data-info="method">¿Qué significa?</button>
+          </div>
+          <div class="insight-grid">
+            <article class="insight-card">
+              <span class="eyebrow">La más vendida</span>
+              <h3>Cerveza Corona</h3>
+              <div class="insight-big">45 <small>unidades</small></div>
+              <p><span class="up">↗ 12%</span> más que el jueves pasado.</p>
+            </article>
+            <article class="insight-card">
+              <span class="eyebrow">Sorpresa del día</span>
+              <h3>Cerveza Club</h3>
+              <div class="insight-big">+40%</div>
+              <p><span class="warn">Se movió más</span> que su promedio de 8 al día.</p>
+            </article>
+          </div>
+
+          <section class="card" aria-labelledby="team-progress-title">
+            <div class="card-head">
+              <div>
+                <h2 id="team-progress-title">Reportes del equipo</h2>
+                <p>4 de 5 empleados ya enviaron su cierre</p>
+              </div>
+              <span class="status-pill blue">Hoy</span>
+            </div>
+            <div class="progress-line"><span style="width:80%"></span></div>
+            <div class="team-row">
+              <div class="team-avatars">
+                <span class="avatar small" style="background:#2d5be0">JP</span>
+                <span class="avatar small" style="background:#157a52">AR</span>
+                <span class="avatar small" style="background:#8a5a15">LM</span>
+                <span class="avatar small" style="background:#8c3b61">MS</span>
+                <span class="pending">CM</span>
+              </div>
+              <span class="team-progress-copy"><strong>Falta Carlos</strong></span>
+            </div>
+            <button class="btn btn-soft btn-block" style="margin-top:12px" data-toast="Le enviamos un recordatorio a Carlos.">Enviar recordatorio</button>
+          </section>
+          <div style="height:8px"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- ALERTAS                                                       -->
+        <!-- ============================================================ -->
+        <section class="screen" data-screen="alerts" aria-label="Alertas">
+          <header class="screen-head">
+            <div>
+              <h1>Alertas</h1>
+              <p class="head-sub"><span data-open-count>3</span> sin revisar · <span data-critical-count>1</span> crítica</p>
+            </div>
+            <div class="head-actions">
+              <button class="icon-btn" data-demo-push aria-label="Simular notificación push">
+                <svg><use href="#i-bolt"/></svg>
+              </button>
+              <button class="icon-btn" aria-label="Filtros">
+                <svg><use href="#i-filter"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="stat-strip">
+            <span><strong>Revisa primero lo crítico.</strong> Una diferencia de 5 unidades es 12.5% del cierre de ayer.</span>
+          </div>
+
+          <div class="filters" role="tablist" aria-label="Filtrar alertas">
+            <button class="filter is-active" data-alert-filter="all">Todas</button>
+            <button class="filter" data-alert-filter="open">Sin revisar</button>
+            <button class="filter" data-alert-filter="critical">Críticas</button>
+          </div>
+
+          <div id="alert-list">
+            <article class="alert-card" data-alert-card data-severity="critical" data-open="true">
+              <div class="alert-top">
+                <span class="status-pill red">▲ Crítico</span>
+                <span class="alert-time">Hace 12 min</span>
+              </div>
+              <h2>¡Alerta de descuadre!</h2>
+              <p>Faltan <strong>5 unidades</strong> de Cerveza Club entre el cierre de ayer y la apertura de hoy.</p>
+              <div class="compare">
+                <div><span>Ayer</span><strong>40</strong></div>
+                <div><span>Hoy</span><strong>35</strong></div>
+                <div class="diff"><span>Diferencia</span><strong>−5</strong></div>
+              </div>
+              <div class="alert-actions">
+                <button class="btn btn-soft" data-alert-action="recount">Pedir reconteo</button>
+                <button class="btn btn-primary" data-alert-action="resolve">Marcar revisada</button>
+              </div>
+            </article>
+
+            <article class="alert-card" data-alert-card data-severity="high" data-open="true">
+              <div class="alert-top">
+                <span class="status-pill amber">! Atención</span>
+                <span class="alert-time">Hace 18 min</span>
+              </div>
+              <h2>No se contó una bebida</h2>
+              <p>No se contó <strong>Agua Mineral 1 L</strong> en la apertura. Ayer cerramos con 12 unidades.</p>
+              <div class="compare">
+                <div><span>Ayer</span><strong>12</strong></div>
+                <div><span>Hoy</span><strong>—</strong></div>
+                <div class="diff"><span>Diferencia</span><strong>−12</strong></div>
+              </div>
+              <div class="alert-actions">
+                <button class="btn btn-soft" data-alert-action="recount">Pedir reconteo</button>
+                <button class="btn btn-primary" data-alert-action="resolve">Marcar revisada</button>
+              </div>
+            </article>
+
+            <article class="alert-card" data-alert-card data-severity="medium" data-open="true">
+              <div class="alert-top">
+                <span class="status-pill amber">! Atención</span>
+                <span class="alert-time">Ayer 19:42</span>
+              </div>
+              <h2>Sobran unidades</h2>
+              <p>Sobran <strong>2 unidades</strong> de Cerveza Corona entre el cierre de ayer y la apertura de hoy.</p>
+              <div class="compare">
+                <div><span>Ayer</span><strong>18</strong></div>
+                <div><span>Hoy</span><strong>20</strong></div>
+                <div class="diff surplus"><span>Diferencia</span><strong>+2</strong></div>
+              </div>
+              <div class="alert-actions">
+                <button class="btn btn-soft" data-alert-action="recount">Pedir reconteo</button>
+                <button class="btn btn-primary" data-alert-action="resolve">Marcar revisada</button>
+              </div>
+            </article>
+
+            <article class="alert-card is-resolved" data-alert-card data-severity="low" data-open="false">
+              <div class="alert-top">
+                <span class="status-pill green">✓ Revisada</span>
+                <span class="alert-time">Ayer 18:10</span>
+              </div>
+              <h2>Jugo de Naranja 1 L</h2>
+              <p>Faltaba 1 unidad. Se revisó con el equipo y se corrigió en el siguiente conteo.</p>
+              <div class="resolved-note">✓ Revisada por Marta · sin acción pendiente</div>
+            </article>
+          </div>
+          <div style="height:8px"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- EQUIPO                                                        -->
+        <!-- ============================================================ -->
+        <section class="screen" data-screen="team" aria-label="Equipo">
+          <header class="screen-head">
+            <div>
+              <h1>Equipo</h1>
+              <p class="head-sub">5 empleados · 91% de precisión promedio</p>
+            </div>
+            <div class="head-actions">
+              <button class="period-btn" data-toast="Periodo: este mes">Este mes ▾</button>
+            </div>
+          </header>
+
+          <p class="team-summary">Toca a una persona para ver su detalle. La precisión compara el cierre con la apertura del día siguiente.</p>
+
+          <article class="employee-card">
+            <button class="employee-toggle" aria-expanded="false">
+              <span class="avatar small" style="background:#2d5be0">JP</span>
+              <span class="employee-main"><strong>Juan Pérez</strong><span>24 cierres · 1 descuadre</span></span>
+              <span class="employee-score"><strong>98%</strong><span class="status-pill green">Excelente</span></span>
+              <svg class="chev" width="18" height="18"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="accuracy-track"><span class="green" style="width:98%"></span></div>
+            <div class="employee-details">
+              <p><strong>Juan tiene 98% de precisión.</strong> Su cierre coincide con la apertura del día siguiente casi siempre. Una diferencia puntual no es motivo de alarma.</p>
+              <div class="trend" aria-hidden="true"><span style="height:70%"></span><span style="height:82%"></span><span class="hot" style="height:96%"></span><span style="height:88%"></span><span class="hot" style="height:100%"></span><span style="height:92%"></span></div>
+              <div class="employee-actions">
+                <button class="btn btn-soft" data-toast="Recordatorio enviado a Juan.">Enviar recordatorio</button>
+                <button class="btn btn-ghost" data-toast="Abriendo reportes de Juan…">Ver reportes</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="employee-card">
+            <button class="employee-toggle" aria-expanded="false">
+              <span class="avatar small" style="background:#8c3b61">CM</span>
+              <span class="employee-main"><strong>Carlos Mendoza</strong><span>20 cierres · 5 descuadres</span></span>
+              <span class="employee-score"><strong>75%</strong><span class="status-pill amber">Requiere revisión</span></span>
+              <svg class="chev" width="18" height="18"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="accuracy-track"><span class="amber" style="width:75%"></span></div>
+            <div class="employee-details">
+              <p><strong>Requiere revisión por 5 descuadres este mes.</strong> Te sugerimos acompañarlo en el próximo conteo y revisar si registra las mermas.</p>
+              <div class="trend" aria-hidden="true"><span style="height:52%"></span><span style="height:60%"></span><span style="height:48%"></span><span class="hot" style="height:76%"></span><span style="height:64%"></span><span style="height:70%"></span></div>
+              <div class="employee-actions">
+                <button class="btn btn-soft" data-toast="Acordamos un acompañamiento con Carlos.">Asignar acompañamiento</button>
+                <button class="btn btn-ghost" data-toast="Abriendo reportes de Carlos…">Ver reportes</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="employee-card">
+            <button class="employee-toggle" aria-expanded="false">
+              <span class="avatar small" style="background:#157a52">AR</span>
+              <span class="employee-main"><strong>Ana Ruiz</strong><span>22 cierres · 2 descuadres</span></span>
+              <span class="employee-score"><strong>93%</strong><span class="status-pill blue">Bueno</span></span>
+              <svg class="chev" width="18" height="18"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="accuracy-track"><span class="blue" style="width:93%"></span></div>
+            <div class="employee-details">
+              <p><strong>Ana tiene 93% de precisión.</strong> Buen desempeño; las diferencias se concentran en el turno de la tarde.</p>
+              <div class="trend" aria-hidden="true"><span style="height:70%"></span><span style="height:74%"></span><span style="height:86%"></span><span style="height:80%"></span><span class="hot" style="height:92%"></span><span style="height:88%"></span></div>
+              <div class="employee-actions">
+                <button class="btn btn-soft" data-toast="Recordatorio enviado a Ana.">Enviar recordatorio</button>
+                <button class="btn btn-ghost" data-toast="Abriendo reportes de Ana…">Ver reportes</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="employee-card">
+            <button class="employee-toggle" aria-expanded="false">
+              <span class="avatar small" style="background:#8a5a15">LM</span>
+              <span class="employee-main"><strong>Luis Morales</strong><span>21 cierres · 1 descuadre</span></span>
+              <span class="employee-score"><strong>92%</strong><span class="status-pill blue">Bueno</span></span>
+              <svg class="chev" width="18" height="18"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="accuracy-track"><span class="blue" style="width:92%"></span></div>
+            <div class="employee-details">
+              <p><strong>Luis tiene 92% de precisión.</strong> Sus conteos son consistentes; solo una diferencia este mes.</p>
+              <div class="trend" aria-hidden="true"><span style="height:66%"></span><span style="height:72%"></span><span style="height:80%"></span><span style="height:76%"></span><span style="height:84%"></span><span class="hot" style="height:90%"></span></div>
+              <div class="employee-actions">
+                <button class="btn btn-soft" data-toast="Recordatorio enviado a Luis.">Enviar recordatorio</button>
+                <button class="btn btn-ghost" data-toast="Abriendo reportes de Luis…">Ver reportes</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="employee-card">
+            <button class="employee-toggle" aria-expanded="false">
+              <span class="avatar small" style="background:#2453d4">MS</span>
+              <span class="employee-main"><strong>María Santos</strong><span>23 cierres · 0 descuadres</span></span>
+              <span class="employee-score"><strong>97%</strong><span class="status-pill green">Excelente</span></span>
+              <svg class="chev" width="18" height="18"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="accuracy-track"><span class="green" style="width:97%"></span></div>
+            <div class="employee-details">
+              <p><strong>María tiene 97% de precisión.</strong> Sin descuadres este mes. Es un buen referente para acompañar a Carlos.</p>
+              <div class="trend" aria-hidden="true"><span style="height:84%"></span><span style="height:90%"></span><span style="height:88%"></span><span class="hot" style="height:98%"></span><span style="height:94%"></span><span class="hot" style="height:100%"></span></div>
+              <div class="employee-actions">
+                <button class="btn btn-soft" data-toast="Recordatorio enviado a María.">Enviar recordatorio</button>
+                <button class="btn btn-ghost" data-toast="Abriendo reportes de María…">Ver reportes</button>
+              </div>
+            </div>
+          </article>
+
+          <button class="btn btn-ghost btn-block" style="margin-top:14px" data-info="accuracy">¿Cómo se calcula la precisión?</button>
+          <div style="height:8px"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- PEDIDOS                                                       -->
+        <!-- ============================================================ -->
+        <section class="screen" data-screen="orders" aria-label="Pedidos">
+          <header class="screen-head">
+            <div>
+              <h1>Pedidos</h1>
+              <p class="head-sub">Sugerencias del asistente y órdenes en camino</p>
+            </div>
+            <div class="head-actions">
+              <button class="avatar" aria-label="Perfil de Marta (MP)">MP</button>
+            </div>
+          </header>
+
+          <div class="segmented" role="tablist" aria-label="Secciones de pedidos">
+            <button class="seg is-active" data-orders-tab="suggestions">Sugerencias <span data-order-count="suggestions">3</span></button>
+            <button class="seg" data-orders-tab="transit">En camino <span data-order-count="transit">1</span></button>
+            <button class="seg" data-orders-tab="history">Historial</button>
+          </div>
+
+          <div class="orders-panel" data-orders-panel="suggestions">
+            <div id="suggestions-list"></div>
+          </div>
+          <div class="orders-panel" data-orders-panel="transit" hidden>
+            <div id="transit-list"></div>
+          </div>
+          <div class="orders-panel" data-orders-panel="history" hidden>
+            <div id="history-list"></div>
+          </div>
+          <div style="height:8px"></div>
+        </section>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- NAVEGACIÓN                                                      -->
+      <!-- ============================================================== -->
+      <nav class="tabbar" role="tablist" aria-label="Navegación principal">
+        <button class="tab active" data-tab="home" role="tab" aria-selected="true">
+          <svg><use href="#i-home"/></svg><span>Inicio</span>
+        </button>
+        <button class="tab" data-tab="alerts" role="tab" aria-selected="false">
+          <svg><use href="#i-bell"/></svg><span>Alertas</span>
+          <span class="tab-badge" data-alert-badge>3</span>
+        </button>
+        <button class="tab" data-tab="team" role="tab" aria-selected="false">
+          <svg><use href="#i-users"/></svg><span>Equipo</span>
+        </button>
+        <button class="tab" data-tab="orders" role="tab" aria-selected="false">
+          <svg><use href="#i-box"/></svg><span>Pedidos</span>
+        </button>
+      </nav>
+
+      <!-- ============================================================== -->
+      <!-- PUSH NATIVA SIMULADA                                            -->
+      <!-- ============================================================== -->
+      <div class="push-banner" id="push-banner" role="button" tabindex="0" aria-label="Abrir alerta de descuadre">
+        <span class="push-icon">🔔</span>
+        <div class="push-content">
+          <div class="push-meta"><span>AlohaWin Inventario</span><span>ahora</span></div>
+          <strong>¡Alerta de descuadre!</strong>
+          <p id="push-body">Faltan 5 unidades de Cerveza Club entre el cierre de ayer y la apertura de hoy.</p>
+        </div>
+        <button class="push-close" id="push-close" aria-label="Cerrar notificación">×</button>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- INSTALACIÓN PWA                                                 -->
+      <!-- ============================================================== -->
+      <div class="install-banner" id="install-banner" hidden>
+        <img class="install-icon" src="icons/icon-192.png" alt="" width="38" height="38" />
+        <div class="install-copy">
+          <strong>Instala AlohaWin</strong>
+          <span>Úsala como app, sin tienda</span>
+        </div>
+        <button class="install-cta" id="install-open" data-install>Instalar</button>
+        <button class="install-dismiss" id="install-dismiss" aria-label="Cerrar aviso de instalación">×</button>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- HOJA INFERIOR                                                   -->
+      <!-- ============================================================== -->
+      <div class="overlay" id="sheet-overlay" aria-hidden="true">
+        <div class="backdrop" data-close-sheet></div>
+        <div class="sheet-wrap">
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+            <div class="sheet-grab"></div>
+            <div class="sheet-head">
+              <div>
+                <h2 id="sheet-title">Stock</h2>
+                <p class="sheet-sub" id="sheet-subtitle"></p>
+              </div>
+              <button class="sheet-close" data-close-sheet aria-label="Cerrar">×</button>
+            </div>
+            <div class="sheet-body" id="sheet-body"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- MODAL DE PEDIDO                                                 -->
+      <!-- ============================================================== -->
+      <div class="overlay" id="approve-modal" aria-hidden="true">
+        <div class="backdrop" data-close-modal></div>
+        <div class="modal-wrap">
+          <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-product">
+            <button class="modal-close" data-close-modal aria-label="Cerrar">×</button>
+            <div class="modal-head">
+              <span class="eyebrow">Confirmar pedido</span>
+              <h2 id="modal-product">Coca-Cola 600 ml</h2>
+              <p id="modal-summary">Refrescos · Bebidas del Norte</p>
+            </div>
+            <div class="qty-row">
+              <button data-step="-1" aria-label="Quitar una caja">−</button>
+              <div class="qty-center">
+                <strong id="modal-cases">5</strong><span>cajas</span>
+                <small id="modal-units">60 unidades</small>
+              </div>
+              <button data-step="1" aria-label="Agregar una caja">+</button>
+            </div>
+            <dl class="modal-details">
+              <div><dt>Proveedor</dt><dd id="modal-supplier">Bebidas del Norte</dd></div>
+              <div><dt>Entrega estimada</dt><dd id="modal-delivery">Sábado 7 de noviembre</dd></div>
+              <div><dt>Costo estimado</dt><dd id="modal-cost">$1,800</dd></div>
+            </dl>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" data-close-modal>Cancelar</button>
+              <button class="btn btn-primary" id="modal-confirm">Generar pedido</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- MODAL INFORMATIVO                                               -->
+      <!-- ============================================================== -->
+      <div class="overlay info-modal" id="info-modal" aria-hidden="true">
+        <div class="backdrop" data-close-info></div>
+        <div class="modal-wrap">
+          <section class="modal" role="dialog" aria-modal="true" aria-labelledby="info-title">
+            <button class="modal-close" data-close-info aria-label="Cerrar">×</button>
+            <div class="modal-head">
+              <span class="eyebrow">Para entenderlo fácil</span>
+              <h2 id="info-title">Así calculamos las ventas</h2>
+            </div>
+            <div class="info-content" id="info-body"></div>
+            <div class="modal-actions">
+              <button class="btn btn-primary btn-block" data-close-info>Entendido</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
