@@ -12,6 +12,11 @@ tools/cloudflared.exe
 tools/*.log
 tools/tunnel.pid
 
+# Credenciales locales de despliegue (no subir)
+tools/render-api-key.txt
+tools/*.key
+tools/*secret*
+
 # Logs y temporales
 *.log
 .DS_Store
