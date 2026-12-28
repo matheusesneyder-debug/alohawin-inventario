@@ -243,6 +243,16 @@ test('el Jefe crea usuarios con rol y sucursal', async () => {
   assert.equal(disabled.statusCode, 200);
   assert.equal(json(disabled).isActive, false);
 
+  const updatedContact = await app.inject({
+    method: 'PATCH',
+    url: `/v1/users/${body.user.id}`,
+    headers: auth(owner.accessToken),
+    payload: { phone: '+593 98 167 6990', whatsappAlertsEnabled: true },
+  });
+  assert.equal(updatedContact.statusCode, 200, updatedContact.body);
+  assert.equal(json(updatedContact).phone, '+593981676990');
+  assert.equal(json(updatedContact).whatsappAlertsEnabled, true);
+
   const blocked = await app.inject({
     method: 'POST',
     url: '/v1/auth/login',
@@ -396,6 +406,16 @@ test('cada usuario actualiza su propio perfil', async () => {
     payload: { phone: 'abc' },
   });
   assert.equal(invalid.statusCode, 422, invalid.body);
+
+  const withPhoneAndAlerts = await app.inject({
+    method: 'PATCH',
+    url: '/v1/me',
+    headers: auth(employee.accessToken),
+    payload: { phone: '+593 98 167 6990', whatsappAlertsEnabled: true },
+  });
+  assert.equal(withPhoneAndAlerts.statusCode, 200, withPhoneAndAlerts.body);
+  assert.equal(json(withPhoneAndAlerts).phone, '+593981676990');
+  assert.equal(json(withPhoneAndAlerts).whatsappAlertsEnabled, true);
 
   const me = await app.inject({
     method: 'GET',

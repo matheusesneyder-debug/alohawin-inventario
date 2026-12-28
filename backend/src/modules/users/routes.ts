@@ -145,9 +145,10 @@ export function registerUserRoutes(app: FastifyInstance, deps: AppDeps, auth: Au
     };
 
     if (body.fullName !== undefined) push('full_name', body.fullName);
+    let markOptIn = false;
     if (body.whatsappAlertsEnabled !== undefined) {
       push('whatsapp_alerts_enabled', body.whatsappAlertsEnabled);
-      if (body.whatsappAlertsEnabled) sets.push('whatsapp_opt_in_at = now()');
+      if (body.whatsappAlertsEnabled) markOptIn = true;
     }
     let normalizedPhone: string | null | undefined;
     if (body.phone !== undefined) {
@@ -155,8 +156,9 @@ export function registerUserRoutes(app: FastifyInstance, deps: AppDeps, auth: Au
         ? normalizePhone(body.phone, config.WHATSAPP_DEFAULT_COUNTRY_CODE)
         : null;
       push('phone', normalizedPhone);
-      if (normalizedPhone) sets.push('whatsapp_opt_in_at = now()');
+      if (normalizedPhone) markOptIn = true;
     }
+    if (markOptIn) sets.push('whatsapp_opt_in_at = now()');
 
     values.push(request.authUser.id);
     await pool.query(
@@ -322,14 +324,19 @@ export function registerUserRoutes(app: FastifyInstance, deps: AppDeps, auth: Au
 
     if (body.fullName !== undefined) push('full_name', body.fullName);
     if (body.isActive !== undefined) push('is_active', body.isActive);
+    let markOptIn = false;
     if (body.whatsappAlertsEnabled !== undefined) {
       push('whatsapp_alerts_enabled', body.whatsappAlertsEnabled);
-      if (body.whatsappAlertsEnabled) sets.push('whatsapp_opt_in_at = now()');
+      if (body.whatsappAlertsEnabled) markOptIn = true;
     }
     if (body.phone !== undefined) {
-      push('phone', body.phone ? normalizePhone(body.phone, config.WHATSAPP_DEFAULT_COUNTRY_CODE) : null);
-      if (body.phone) sets.push('whatsapp_opt_in_at = now()');
+      const normalizedPhone = body.phone
+        ? normalizePhone(body.phone, config.WHATSAPP_DEFAULT_COUNTRY_CODE)
+        : null;
+      push('phone', normalizedPhone);
+      if (normalizedPhone) markOptIn = true;
     }
+    if (markOptIn) sets.push('whatsapp_opt_in_at = now()');
     if (body.role !== undefined) {
       values.push(body.role);
       sets.push(`role_id = (SELECT id FROM roles WHERE code = $${values.length})`);
