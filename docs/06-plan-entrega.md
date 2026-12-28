@@ -1,5 +1,7 @@
 # 06 · Plan de entrega, pruebas y operación
 
+> **Estado real (diciembre 2026, v1.2.0):** el proyecto se adaptó para **uso local**: la computadora central ejecuta PostgreSQL + API Fastify y sirve la PWA; los empleados sellan conteos desde su celular por la red local y el gerente los revisa en **Reportes**; el reporte se comparte por **WhatsApp directo (`wa.me`)** al número del gerente. La PWA cubre ambos roles y las pruebas de integración son 10/10. Los puntos de este plan sobre nube, pedidos sugeridos, offline robusto, fotos y WhatsApp Cloud API automático quedan como evolución/standby. Guía operativa vigente: [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
+
 ## 1. Alcance del MVP
 
 Incluye:
@@ -30,7 +32,7 @@ Fuera del MVP (fase 2):
 |---|---|---|---|
 | 0 · Descubrimiento | 1 | Catálogo real, umbrales, zonas horarias, copy validado con un jefe real. | Catálogo cargado y flujo de conteo validado en papel. |
 | 1 · Núcleo de conteo | 2–4 | Auth, usuarios, catálogo, sellado firmado, app empleado. | Un empleado sella apertura/entrada/cierre en staging; hash verificable. |
-| 2 · Auditoría y alertas | 4–6 | Comparación, alertas, outbox, WhatsApp Cloud API, PWA del jefe (Inicio/Alertas/Equipo). | Un descuadre de prueba llega al iPhone bloqueado en < 10 s. |
+| 2 · Auditoría y alertas | 4–6 | Comparación, alertas, outbox, WhatsApp directo (`wa.me`) para reportes, PWA de empleado y gerente. | Un reporte sellado se comparte por WhatsApp y el gerente lo ve con fecha y sello. |
 | 3 · Decisiones | 6–8 | Semáforo, sugerencias, pedidos, auditoría general, centro in-app. | El jefe aprueba un pedido y ve la orden generada. |
 | 4 · Robustez | 8–10 | Offline, fotos de evidencia, exportación, observabilidad, hardening. | Pruebas de caos y seguridad superadas. |
 | 5 · Piloto | 10–12 | Operación en una sucursal, ajustes de tolerancias y copy, capacitación. | 2 semanas sin pérdida de alertas y con precisión estable. |

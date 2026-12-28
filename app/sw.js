@@ -4,7 +4,7 @@
  * - Nunca cachea /v1 ni /health: los datos del inventario siempre son frescos.
  * - Las navegaciones usan red primero y caen al shell si no hay conexión.
  */
-const CACHE_NAME = 'alohawin-shell-v1.1.0';
+const CACHE_NAME = 'alohawin-shell-v1.2.0';
 const SHELL = [
   '/',
   '/index.html',
@@ -61,14 +61,21 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      });
+      const network = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch((error) => {
+          if (cached) return cached;
+          throw error;
+        });
+      if (!cached) return network;
+      network.catch(() => {});
+      return cached;
     }),
   );
 });

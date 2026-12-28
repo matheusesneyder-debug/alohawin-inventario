@@ -48,7 +48,7 @@ interface LoginUserRow {
   must_change_password: boolean;
 }
 
-async function publicUser(deps: AppDeps, auth: AuthService, userId: string) {
+export async function publicUser(deps: AppDeps, auth: AuthService, userId: string) {
   const user = await auth.loadUser(userId);
   if (!user) throw new AppError('ACCOUNT_DISABLED', 403, 'Tu cuenta está desactivada.');
 

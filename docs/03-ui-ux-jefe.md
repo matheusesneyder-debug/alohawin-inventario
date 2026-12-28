@@ -10,7 +10,7 @@ El jefe no es analista. Cada pantalla debe responder, en este orden:
 
 Nunca se muestra una tabla cruda como pantalla principal. Los detalles numéricos existen, pero viven detrás de un toque ("Ver detalle" / "¿Por qué?").
 
-> **Implementación actual:** la PWA de [`app/`](../app/) sigue este diseño y es la app del Jefe. El canal crítico de alertas es **WhatsApp**; la notificación push descrita en la sección 10 queda como complemento para una futura app nativa. Ver [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
+> **Implementación actual (v1.2.0):** la PWA de [`app/`](../app/) sigue este diseño y sirve a **dos roles**: el gerente (`MANAGER`) usa el panel descrito aquí más la pestaña **Reportes**; el empleado (`EMPLOYEE`) usa **Conteo** y **Mis envíos** sobre los mismos tokens visuales. El envío de reportes por WhatsApp es directo con `wa.me` al número del gerente configurado en **Mi cuenta**; las alertas automáticas por Meta Cloud API quedan en standby. La notificación push descrita en la sección 10 queda como complemento para una futura app nativa. Ver [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
 
 ### Reglas de copy
 
@@ -91,7 +91,7 @@ Fuente: **Inter** (o la del sistema si no está disponible). Números tabulares 
       └── Avatar → Auditoría general · Configuración · Salir
 ```
 
-Cuatro pestañas fijas. "Auditoría general" y "Configuración" viven en el menú del avatar para no saturar la barra.
+En la implementación v1.2.0 el gerente tiene cinco pestañas fijas (**Inicio**, **Inventario**, **Reportes**, **Alertas**, **Equipo**) y el empleado dos (**Conteo**, **Mis envíos**). "Auditoría general" y "Configuración" viven en el menú del avatar para no saturar la barra; la app decide las pestañas visibles según el rol del JWT y nunca muestra pantallas de gerente a un empleado (ni al revés).
 
 ## 4. Pantalla 1 · Inicio
 
@@ -510,3 +510,48 @@ Es una referencia visual y de interacción, no el código de producción. En Rea
 | Sin historial | "Aún no hay suficientes datos para calcular la precisión." |
 | Pedido sin urgencias | "Todo bien abastecido. No hay pedidos urgentes hoy." |
 | Recontar | "Le pedimos a Carlos volver a contar Cerveza Club. Te avisaremos cuando termine." |
+
+## 16. Implementación v1.2.0: PWA de empleado y reportes
+
+La misma PWA de [`app/`](../app/) atiende a ambos roles sin duplicar diseño ni build. El login es único; al entrar, la app consulta `user.role` y configura pestañas y pantalla inicial.
+
+### 16.1 Empleado · Conteo
+
+- **Cabecera**: saludo, sucursal y fecha de negocio, con avatar para **Mi cuenta** y botón de actualizar.
+- **Tarjeta hero** oscura con el progreso del día: Apertura (`Lista` / `Pendiente`), Entradas (`N hoy`) y Cierre (`Listo` / `Pendiente`).
+- **Tres tarjetas de acción**:
+  - **Apertura**: se deshabilita si ya existe apertura sellada hoy.
+  - **Entrada**: siempre disponible; admite proveedor, factura/remisión y notas.
+  - **Cierre**: se habilita solo si hay apertura hoy; incluye campo de **merma** por producto.
+- **Hoja de conteo**: buscador por nombre/SKU, cantidad numérica por producto (solo se envían los productos capturados), notas, y botón **Sellar apertura/entrada/cierre**.
+- Al sellar, el servidor responde el reporte firmado y la app abre el **detalle con acuse** y el botón de WhatsApp.
+- Errores de negocio (`OPENING_REQUIRED`, `REPORT_ALREADY_SEALED`, etc.) se muestran dentro de la hoja y refrescan el estado.
+
+### 16.2 Empleado · Mis envíos
+
+- Filtros **Hoy / 7 días / Todos**.
+- Tarjetas con tipo, estado (`Sellado`), fecha/hora, productos y unidades.
+- El empleado solo recibe sus propios reportes; nunca ve los de otros empleados.
+
+### 16.3 Gerente · Reportes
+
+- Pestaña dedicada con filtros **Hoy / 7 días / Todos**.
+- Agrupación por fecha de negocio; cada tarjeta muestra tipo, empleado, hora, productos y unidades.
+- El gerente ve todos los reportes sellados de sus sucursales.
+
+### 16.4 Detalle de reporte, sello y WhatsApp
+
+- **Acuse** verde al recién sellar: "Reporte sellado y guardado en el servidor".
+- **Metadatos**: sucursal, fecha, empleado, fecha/hora de sellado, estado y folio corto.
+- **Panel WhatsApp** verde con botón **Abrir WhatsApp de {gerente}**. Si hay varios gerentes con teléfono en la sucursal, aparece un selector; si ninguno tiene número, se muestra un aviso claro y el reporte sigue disponible.
+- El enlace `https://wa.me/<dígitos>?text=<texto>` abre WhatsApp con el reporte completo prellenado; el usuario solo pulsa Enviar.
+- **Copiar texto del reporte** como alternativa.
+- **Productos** con cantidad, unidad, merma y notas; totales de unidades y merma.
+- **Sello de integridad** con algoritmo, hash completo y, solo para gerente, botón **Verificar sello** que consulta `GET /v1/reports/:id/verify` y muestra "✓ Sello válido" o el detalle de fallo.
+
+### 16.5 Mi cuenta
+
+- Edición del perfil propio mediante `PATCH /v1/me` (nombre, WhatsApp, opt-in de alertas); nunca permite cambiar rol ni sucursales.
+- El gerente ve la leyenda **WhatsApp del gerente** y el botón **Estado de WhatsApp** (canal Meta opcional).
+- El empleado ve **Tu WhatsApp** (opcional, solo para alertas) y no ve el estado del canal de Meta.
+- Cambio de contraseña y cierre de sesión con confirmación.

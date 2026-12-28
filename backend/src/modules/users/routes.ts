@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppDeps } from '../../app.js';
+import { publicUser } from '../auth/routes.js';
 import type { AuthService } from '../../lib/auth-service.js';
 import { AppError } from '../../lib/errors.js';
 import { hashPassword, validatePassword } from '../../lib/passwords.js';
@@ -36,6 +37,16 @@ const updateUserSchema = z.object({
   locationIds: z.array(z.string().uuid()).min(1).max(20).optional(),
   defaultLocationId: z.string().uuid().nullable().optional(),
 });
+
+const updateMeSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().max(40).nullable().optional(),
+    whatsappAlertsEnabled: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'Envía al menos un dato para actualizar.',
+  });
 
 interface UserListRow {
   id: string;
@@ -123,6 +134,53 @@ async function assertLocations(pool: AppDeps['pool'], ids: string[], role: 'EMPL
 export function registerUserRoutes(app: FastifyInstance, deps: AppDeps, auth: AuthService): void {
   const { pool, config } = deps;
   const managerOnly = { preHandler: [auth.authenticate, auth.requireRole('MANAGER')] };
+
+  app.patch('/v1/me', { preHandler: auth.authenticate }, async (request) => {
+    const body = updateMeSchema.parse(request.body ?? {});
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    const push = (column: string, value: unknown) => {
+      values.push(value);
+      sets.push(`${column} = $${values.length}`);
+    };
+
+    if (body.fullName !== undefined) push('full_name', body.fullName);
+    if (body.whatsappAlertsEnabled !== undefined) {
+      push('whatsapp_alerts_enabled', body.whatsappAlertsEnabled);
+      if (body.whatsappAlertsEnabled) sets.push('whatsapp_opt_in_at = now()');
+    }
+    let normalizedPhone: string | null | undefined;
+    if (body.phone !== undefined) {
+      normalizedPhone = body.phone
+        ? normalizePhone(body.phone, config.WHATSAPP_DEFAULT_COUNTRY_CODE)
+        : null;
+      push('phone', normalizedPhone);
+      if (normalizedPhone) sets.push('whatsapp_opt_in_at = now()');
+    }
+
+    values.push(request.authUser.id);
+    await pool.query(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${values.length}`,
+      values,
+    );
+    await pool.query(
+      `INSERT INTO audit_log (actor_user_id, action, entity, entity_id, details, request_id)
+       VALUES ($1, 'USER_UPDATED', 'user', $2, $3::jsonb, $4)`,
+      [
+        request.authUser.id,
+        request.authUser.id,
+        JSON.stringify({
+          fullName: body.fullName,
+          phone: normalizedPhone,
+          whatsappAlertsEnabled: body.whatsappAlertsEnabled,
+          self: true,
+        }),
+        request.id,
+      ],
+    );
+
+    return publicUser(deps, auth, request.authUser.id);
+  });
 
   app.get('/v1/users', managerOnly, async (request) => {
     const query = z

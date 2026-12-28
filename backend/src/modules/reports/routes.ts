@@ -90,6 +90,46 @@ export function registerReportRoutes(app: FastifyInstance, deps: AppDeps, auth: 
     return sealed;
   });
 
+  app.get('/v1/reports/status', { preHandler: auth.authenticate }, async (request) => {
+    const query = z.object({ locationId: z.string().uuid().optional() }).parse(request.query ?? {});
+    const locationId = await resolveLocation(pool, request.authUser, query.locationId);
+
+    const location = await pool.query<{ id: string; name: string; timezone: string }>(
+      'SELECT id, name, timezone FROM locations WHERE id = $1',
+      [locationId],
+    );
+    const locationRow = location.rows[0]!;
+    const businessDate = await pool.query<{ business_date: string }>(
+      `SELECT (now() AT TIME ZONE $1::text)::date::text AS business_date`,
+      [locationRow.timezone],
+    );
+    const date = businessDate.rows[0]!.business_date;
+
+    const counts = await pool.query<{ report_type: string; total: string }>(
+      `SELECT report_type, COUNT(*)::text AS total
+         FROM inventory_reports
+        WHERE location_id = $1
+          AND business_date = $2::date
+          AND status = 'SEALED'
+        GROUP BY report_type`,
+      [locationId, date],
+    );
+    const byType = Object.fromEntries(
+      counts.rows.map((row) => [row.report_type, Number(row.total)]),
+    );
+
+    return {
+      locationId,
+      location: locationRow,
+      businessDate: date,
+      progress: {
+        openingDone: (byType.OPENING ?? 0) > 0,
+        closingDone: (byType.CLOSING ?? 0) > 0,
+        entriesCount: byType.ENTRY ?? 0,
+      },
+    };
+  });
+
   app.get('/v1/reports/today', { preHandler: auth.authenticate }, async (request) => {
     const query = z.object({ locationId: z.string().uuid().optional() }).parse(request.query ?? {});
     const locationId = await resolveLocation(pool, request.authUser, query.locationId);

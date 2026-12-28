@@ -1,60 +1,75 @@
-# 07 · PWA en iPhone, HTTPS y WhatsApp real
+# 07 · PWA local, red del local y WhatsApp directo
 
-Esta guía explica cómo instalar la PWA de AlohaWin en el iPhone del dueño, cómo publicarla con HTTPS y cómo activar el envío real de alertas críticas por WhatsApp.
+Esta guía explica cómo poner AlohaWin a funcionar en el local sin nube: la computadora central ejecuta la API y PostgreSQL, los empleados cargan sus conteos desde el celular por la red local, el gerente revisa los reportes con fecha y sello, y cualquier autor del inventario puede enviar el reporte por WhatsApp con el texto ya escrito.
 
-La PWA vive en [`app/`](../app/) y se sirve desde la misma API (`@fastify/static`) en `/`. La API queda en `/v1`, así que la app y el backend comparten origen: no hay CORS y el service worker puede controlar la página sin restricciones.
+La PWA vive en [`app/`](../app/) y se sirve desde la misma API (`@fastify/static`) en `/`. La API queda en `/v1`: app y backend comparten origen, no hay CORS y el service worker puede controlar la página cuando el contexto es seguro.
 
 ---
 
-## 1. Qué incluye la PWA
+## 1. Qué incluye la PWA (v1.2.0)
 
 | Pieza | Archivo | Función |
 |---|---|---|
-| Shell | [`app/index.html`](../app/index.html) | Pantallas de Inicio, Inventario, Alertas, Equipo y login. |
-| Lógica | [`app/app.js`](../app/app.js) | Sesión con refresh, llamadas a `/v1`, formularios y render. |
-| Estilos | [`app/styles.css`](../app/styles.css) + [`app/app.css`](../app/app.css) | Diseño aprobado del prototipo. |
-| Manifest | [`app/manifest.webmanifest`](../app/manifest.webmanifest) | Nombre, íconos, `standalone` y atajos. |
-| Service worker | [`app/sw.js`](../app/sw.js) | Shell offline y caché de assets. Nunca cachea `/v1`. |
+| Shell | [`app/index.html`](../app/index.html) | Login, pantallas por rol, navegación inferior y hojas de detalle. |
+| Lógica | [`app/app.js`](../app/app.js) | Sesión con refresh, llamadas a `/v1`, conteos, reportes, WhatsApp y administración. |
+| Estilos | [`app/styles.css`](../app/styles.css) + [`app/app.css`](../app/app.css) | Diseño aprobado del prototipo y estilos de conteo/reportes. |
+| Manifest | [`app/manifest.webmanifest`](../app/manifest.webmanifest) | Nombre, íconos, `standalone` y atajos a Conteo, Reportes y Alertas. |
+| Service worker | [`app/sw.js`](../app/sw.js) | Shell offline y caché de assets (`alohawin-shell-v1.2.0`). Nunca cachea `/v1`. |
 | Íconos | [`app/icons/`](../app/icons/) | 192 px, 512 px, favicon y `apple-touch-icon`. |
 
-**Qué puede hacer el Jefe desde la PWA**
+### Empleado (`EMPLOYEE`)
 
-- Ver el resumen del día, ventas estimadas, semáforo y más vendidas.
-- Dar de alta, editar, desactivar y reactivar productos.
-- Revisar alertas, pedir reconteo, resolver y descartar con nota.
-- Crear usuarios, cambiar rol, sucursal, WhatsApp, contraseña y estado.
-- Editar su perfil y ver el estado de las entregas de WhatsApp.
-- Instalar la app en la pantalla de inicio y abrirla sin barra del navegador.
+- **Conteo**: estado de la jornada (apertura lista/pendiente, entradas del día, cierre) y botones para registrar:
+  - **Apertura**: stock al iniciar el día. Solo una apertura sellada por sucursal y fecha.
+  - **Entrada**: mercancía que llega, con proveedor, factura/remisión y notas opcionales. Puede haber varias al día.
+  - **Cierre**: stock al cerrar, con merma opcional por producto. Se habilita cuando existe la apertura del día.
+- Cada conteo se envía a la API con `POST /v1/reports/seal`; el servidor lo firma (Ed25519) y lo guarda con fecha, empleado y sucursal. **El envío al servidor es obligatorio**; el reporte solo existe cuando queda sellado.
+- **Mis envíos**: lista de sus propios reportes (Hoy / 7 días / Todos), detalle y botón de WhatsApp.
+- **Mi cuenta**: edita su nombre y teléfono, cambia su contraseña y cierra sesión. No ve el estado del canal de WhatsApp del gerente.
 
-**Qué no hace todavía**
+### Gerente / Jefe (`MANAGER`)
 
-- La app de conteos del Empleado (apertura, entradas, cierre) aún no tiene interfaz propia. El backend y el sellado firmado ya existen.
-- La PWA no envía notificaciones Web Push. El canal crítico es WhatsApp y no depende de que la app esté abierta.
+- **Inicio**: resumen del día, ventas estimadas, semáforo y más vendidas.
+- **Inventario**: alta, edición, desactivación y reactivación de productos.
+- **Reportes**: todos los reportes recibidos, agrupados por fecha (Hoy / 7 días / Todos), con empleado, tipo, unidades y detalle.
+- **Alertas**: bandeja de alertas, reconteo, resolver y descartar.
+- **Equipo**: creación y edición de usuarios, roles, sucursales, teléfono y contraseña.
+- En el detalle de un reporte puede **Verificar sello**, **Abrir WhatsApp** (si hay número configurado) y **Copiar texto**.
+- El gerente **no registra conteos**: solo el rol `EMPLOYEE` puede sellar reportes.
+
+### Envío por WhatsApp (sin Meta Cloud API)
+
+- Cualquier usuario que hizo el inventario puede abrir el detalle del reporte y tocar **Abrir WhatsApp de {gerente}**.
+- El enlace usa `https://wa.me/<solo dígitos>?text=<texto codificado>`: abre WhatsApp (app o Web) con el chat del gerente y el mensaje ya escrito. El usuario solo pulsa **Enviar**.
+- El destinatario es el **gerente activo con teléfono configurado** en su usuario (**Mi cuenta → WhatsApp del gerente**). Para el empleado, la API solo devuelve gerentes asignados a su sucursal; si hay varios con teléfono, la app muestra un selector.
+- No requiere token, plantilla ni cuenta de Meta Business. La tabla `whatsapp_deliveries` y el worker de Meta quedan en standby por si algún día se activan alertas automáticas por Cloud API.
+- El reporte **siempre** queda guardado en el servidor aunque no se envíe por WhatsApp; el envío por WhatsApp es un paso adicional desde el celular.
 
 ---
 
-## 2. Requisitos
+## 2. Requisitos del modo local
 
 | Requisito | Detalle |
 |---|---|
-| HTTPS | Obligatorio para instalar y para que funcione el service worker fuera de `localhost`. |
-| iPhone | iOS 16.4 o superior es lo recomendado. El envío por WhatsApp funciona en cualquier iOS. |
-| Navegador | **Safari** en iPhone. No abras la URL dentro de WhatsApp, Instagram o Facebook. |
-| API | Fastify sirviendo la PWA y `/v1` en el mismo dominio. |
-| PostgreSQL | 16, accesible desde la API. |
-| WhatsApp | Cuenta de Meta Business, número verificado, token permanente y plantilla aprobada. |
+| Computadora central | Debe permanecer encendida con la API corriendo y PostgreSQL disponible mientras los empleados usan la app. |
+| Red | La PC y los celulares deben estar en la **misma red local** (mismo router/Wi-Fi). No se necesita internet para registrar conteos; sí para abrir WhatsApp en el celular. |
+| Node.js | 20 o superior; el arranque usa `npm start` dentro de `backend/`. |
+| PostgreSQL | 16. En desarrollo se usa el contenedor Docker `alohawin-pg` en el puerto `55432`. |
+| Puerto | `8080/TCP` accesible desde los celulares. El servidor escucha en `0.0.0.0` por defecto (`HOST=0.0.0.0`). |
+| Navegador | Chrome/Edge en la PC; Safari/Chrome en los celulares. |
+| Teléfono del gerente | Guardado con lada internacional en **Mi cuenta** (ej. `+52 55 1234 5678`). El backend lo normaliza a E.164. |
 
-> **Regla de iOS:** una web solo se puede instalar como app si se abre en Safari. Si el enlace se abre en el navegador interno de otra app, la opción *Añadir a pantalla de inicio* no aparece igual y el service worker no se registra.
+> **Regla de instalación PWA:** el service worker y la instalación como app solo funcionan en **HTTPS** o en `localhost`/`127.0.0.1`. En la computadora central se instala en `http://127.0.0.1:8080`. En los celulares, `http://<IP-LAN>:8080` funciona en el navegador para contar, pero **no** registra service worker ni se instala como PWA; para instalarla en un iPhone/Android hay que usar HTTPS (ver sección 6).
 
 ---
 
-## 3. Arranque local
+## 3. Arranque local paso a paso
 
 ```bash
-# 1. Base de datos de desarrollo
+# 1. Base de datos de desarrollo (Docker)
 docker start alohawin-pg
 
-# 2. API + PWA
+# 2. API + PWA en el mismo origen
 cd backend
 npm install
 npm run migrate
@@ -62,473 +77,278 @@ npm run seed
 npm start
 ```
 
-Abre **http://127.0.0.1:8080/**.
+La API y la PWA quedan en:
 
-| Recurso | URL |
-|---|---|
-| PWA | `http://127.0.0.1:8080/` |
-| API | `http://127.0.0.1:8080/v1` |
-| Salud | `http://127.0.0.1:8080/health` |
-| Salud de la base | `http://127.0.0.1:8080/health/db` |
+| Recurso | URL en la PC | URL en el celular (ejemplo) |
+|---|---|---|
+| PWA | `http://127.0.0.1:8080/` | `http://192.168.1.50:8080/` |
+| API | `http://127.0.0.1:8080/v1` | `http://192.168.1.50:8080/v1` |
+| Salud | `http://127.0.0.1:8080/health` | `http://192.168.1.50:8080/health` |
+| Salud de la base | `http://127.0.0.1:8080/health/db` | `http://192.168.1.50:8080/health/db` |
 
-`localhost` y `127.0.0.1` cuentan como contexto seguro, así que el service worker funciona en la computadora aunque no haya HTTPS.
+### 3.1 Obtener la IP local de la PC
 
-Credenciales sembradas:
+En Windows, en una terminal:
+
+```powershell
+ipconfig
+```
+
+Busca el adaptador de red activo (Wi-Fi o Ethernet) y toma la **Dirección IPv4**, por ejemplo `192.168.1.50`. Esa es la IP que escriben los celulares. Si la PC cambia de red o de router, la IP puede cambiar; revisa `ipconfig` de nuevo.
+
+### 3.2 Permitir el acceso desde los celulares
+
+La primera vez, Windows Defender Firewall puede pedir permiso para Node.js: acepta redes **privadas**. Si no aparece el aviso o los celulares no conectan, crea la regla desde PowerShell como administrador:
+
+```powershell
+New-NetFirewallRule -DisplayName "AlohaWin 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
+```
+
+Prueba desde el celular: abre `http://<IP-LAN>:8080/health`. Debe responder `{"status":"ok",...}`. Si no responde, revisa que ambos equipos estén en la misma red, que la IP sea la correcta y que la API siga corriendo.
+
+### 3.3 Credenciales sembradas de desarrollo
 
 | Rol | Usuario | Contraseña |
 |---|---|---|
 | Jefe / dueño | `dueno` | `AlohaWin2026!` |
 | Empleado | `empleado` | `Empleado2026!` |
 
-Cámbialas antes de publicar. En producción el arranque falla si falta `JWT_SECRET`.
+> **Antes de uso real:** cambia las contraseñas, desactiva las cuentas de prueba y crea usuarios reales desde **Equipo**. Configura también secretos persistentes (sección 7.1).
 
 ---
 
-## 4. Instalar en el iPhone
+## 4. Flujo diario del local
 
-### 4.1 Publicar con HTTPS
+### 4.1 Preparar al gerente
 
-La PWA necesita una URL `https://…`. Opciones habituales:
+1. Entra en la PC con `dueno` (o la cuenta real del gerente) en `http://127.0.0.1:8080/`.
+2. Toca el avatar → **Mi cuenta**.
+3. En **WhatsApp del gerente** escribe el número con lada internacional, por ejemplo `+52 55 1234 5678`.
+4. Guarda. Ese número será el destinatario de los botones de WhatsApp de los empleados.
 
-| Opción | Cuándo usarla |
-|---|---|
-| **Túnel rápido de Cloudflare** (script incluido) | Probar en el iPhone hoy mismo, sin abrir puertos ni contratar hosting. |
-| **Cloudflare Tunnel con nombre** | URL fija con tu dominio y sin exponer la PC a largo plazo. |
-| **ngrok** | Prueba rápida desde la computadora; la URL cambia en cada sesión. |
-| **Render / Fly.io / Railway** | Publicación sencilla de un contenedor con la API y PostgreSQL. |
-| **Google Cloud Run + Cloud SQL** | Producción administrada, escalado y HTTPS automático. |
-| **VPS con Caddy o Nginx** | Control total y dominio propio. |
+### 4.2 Empleado desde el celular
 
-La API ya sirve la PWA; no necesitas un servidor estático separado ni configurar CORS entre dominios.
+1. Abre `http://<IP-LAN>:8080/` en el navegador del celular e inicia sesión con su usuario.
+2. En **Conteo**, toca **Iniciar apertura**, escribe las cantidades de los productos contados y toca **Sellar apertura**.
+3. Para mercancía que llega, toca **Registrar entrada**, captura cantidades, proveedor y factura/remisión si aplica, y sella.
+4. Al terminar el turno, con la apertura ya registrada, toca **Iniciar cierre**, captura cantidades y merma por producto, y sella.
+5. Al sellar se abre el detalle con el aviso **Reporte sellado y guardado en el servidor**.
+6. Toca **Abrir WhatsApp de {gerente}**. Se abre WhatsApp con el mensaje ya escrito; pulsa **Enviar**.
+7. En **Mis envíos** puede consultar sus reportes por fecha y volver a abrir el detalle o el botón de WhatsApp.
 
-### 4.1.1 Probar hoy con el túnel de Cloudflare
+El texto de WhatsApp incluye: sucursal, fecha de negocio, tipo de conteo, empleado, fecha/hora de sellado, folio, lista de productos con cantidad y merma, total de unidades, merma total, factura/remisión, notas y el sello corto.
 
-El repositorio incluye [`tools/start-tunnel.ps1`](../tools/start-tunnel.ps1), que descarga `cloudflared`, verifica la API y devuelve una URL HTTPS pública temporal.
+### 4.3 Gerente revisando reportes
 
-```powershell
-# Terminal 1: API + PWA
-cd backend
-npm start
+1. En la PC o en su celular, inicia sesión como gerente.
+2. Abre la pestaña **Reportes**.
+3. Filtra por **Hoy**, **7 días** o **Todos**; los reportes se agrupan por fecha de negocio.
+4. Toca un reporte para ver productos, cantidades, merma, notas, sello y empleado.
+5. Toca **Verificar sello** para comprobar hash y firma Ed25519.
+6. Puede tocar **Abrir WhatsApp de {gerente}** o **Copiar texto** si quiere reenviar el resumen.
 
-# Terminal 2: túnel
-.\tools\start-tunnel.ps1
-```
+---
 
-Salida esperada:
+## 5. WhatsApp directo (`wa.me`)
+
+### 5.1 Cómo se arma el enlace
 
 ```text
-API OK: alohawin-api (http://127.0.0.1:8080/health)
-==================================================================
-  AlohaWin está en línea:
-  https://palabra-palabra-palabra.trycloudflare.com
-==================================================================
+https://wa.me/<telefono-solo-digitos>?text=<mensaje-codificado>
 ```
 
-Abre esa URL en Safari en el iPhone y sigue los pasos de la sección 4.2.
+- El teléfono sale de `users.phone` del gerente (E.164) y se envían solo los dígitos: `+5215512345678` → `5215512345678`.
+- El texto se arma en la PWA con el detalle completo del reporte y se codifica con `encodeURIComponent`.
+- Si el gerente tiene configurado su número, la PWA lo muestra en **Mi cuenta**; los empleados lo reciben desde `GET /v1/whatsapp/recipients` (solo gerentes activos de su sucursal).
+- Si no hay ningún gerente con teléfono, el detalle muestra un aviso para que el gerente lo configure en **Mi cuenta**; el reporte sigue sellado y disponible.
 
-> Si Windows bloquea el script por política de ejecución, usa:
-> `powershell -ExecutionPolicy Bypass -File .\tools\start-tunnel.ps1`
+### 5.2 Consideraciones prácticas
 
-| Punto | Detalle |
-|---|---|
-| Dependencia | La PC debe seguir encendida y la API corriendo. |
-| URL | Cambia cada vez que reinicias el túnel; una PWA instalada deja de cargar datos. |
-| Seguridad | Mientras el túnel esté activo, la URL es pública: usa una contraseña fuerte para el dueño. |
-| Detener | `.\tools\start-tunnel.ps1 -Stop` |
-| Red | Requiere salida a internet y el puerto 8080 libre. |
-| Estabilidad | Es para probar, no para producción. Para una URL fija usa la sección 8. |
+- En el celular, WhatsApp debe estar instalado e iniciado sesión con el mismo número del empleado; `wa.me` abre la app o WhatsApp Web según el dispositivo.
+- El mensaje no se envía solo: se abre la conversación con el texto escrito y la persona pulsa **Enviar**. Así se cumple con el flujo de WhatsApp sin API oficial.
+- En la PC, `wa.me` abre WhatsApp Web/escritorio si está disponible.
+- El envío por WhatsApp no modifica el reporte ni registra la entrega en `whatsapp_deliveries`; esa cola/worker es solo para las alertas automáticas de Cloud API (sección 8, opcional).
 
-> Si la app ya estaba instalada con una URL anterior, deséchala y vuelve a añadirla desde la URL nueva. El service worker guarda el shell por origen, no entre dominios.
+### 5.3 Alertas automáticas por WhatsApp (opcional / standby)
 
-### 4.2 Pasos en Safari
+Las alertas de descuadre (apertura de hoy vs. cierre de ayer) se crean en la bandeja de la PWA. El envío automático por **WhatsApp Cloud API** requiere credenciales de Meta y sigue en modo prueba (`WHATSAPP_DRY_RUN=true`): encola y marca entregas como `SENT` sin llamar a Meta. No es necesario para el flujo de conteo + reporte por WhatsApp directo.
 
-1. Abre la URL en **Safari**.
-2. Espera a que cargue la pantalla de login.
-3. Toca el botón **Compartir** (cuadrado con flecha hacia arriba) en la barra inferior.
-4. Desliza y elige **Añadir a pantalla de inicio**.
-5. Confirma el nombre **AlohaWin** y toca **Añadir**.
-6. Abre el ícono desde la pantalla de inicio. Debe abrirse sin la barra de Safari.
-7. Inicia sesión con la cuenta del dueño (`dueno` o la cuenta real).
+Para activarlo algún día, consulta la sección 8 de esta guía y [`docs/04-auditoria-notificaciones.md`](04-auditoria-notificaciones.md).
 
-La propia app muestra una guía con estos pasos en **Instalar AlohaWin**, tanto en el login como en el aviso inferior.
+---
 
-### 4.3 Verificar que quedó instalada
+## 6. Instalar la PWA
+
+### 6.1 En la computadora central (recomendado)
+
+1. Abre `http://127.0.0.1:8080/` en Chrome o Edge.
+2. En la barra de direcciones toca el ícono **Instalar** (o menú → **Instalar AlohaWin**).
+3. En Chrome/Edge también aparece el aviso **Instala AlohaWin** dentro de la app; toca **Instalar**.
+4. Se abre en ventana propia sin barra del navegador. Al ser `localhost`, el service worker sí se registra y el shell queda en caché.
+
+Verificación:
 
 | Comprobación | Resultado esperado |
 |---|---|
-| El ícono aparece en la pantalla de inicio | Sí, con el logo de AlohaWin. |
-| Al abrir no se ve la barra de Safari | Sí, modo `standalone`. |
-| La sesión sobrevive al cerrar y abrir | Sí, se guarda el refresh token en el almacenamiento local. |
-| En modo avión la app abre | Sí, muestra el shell; los datos requieren red. |
-| En **Mi cuenta** aparece la versión | `AlohaWin v1.1.0`. |
+| Ícono en el escritorio/menú Inicio | Sí, con el logo de AlohaWin. |
+| Abre sin barra del navegador | Sí, modo `standalone`. |
+| En **Mi cuenta** aparece la versión | `AlohaWin v1.2.0`. |
+| Tras recargar mantiene la sesión | Sí, guarda el refresh token en `localStorage`. |
+| Sin conexión a la API abre el shell | Sí; los datos requieren la API local. |
+
+### 6.2 En el iPhone o Android por la red local
+
+Con `http://<IP-LAN>:8080` la app **funciona en el navegador** (login, conteos, Mis envíos, Reportes, WhatsApp), pero el navegador no la considera contexto seguro: no se registra service worker y **no aparece la opción de instalarla como app**. Para uso diario en el local esto suele ser suficiente: el empleado puede guardar la URL como favorito o acceso directo.
+
+Si necesitas instalarla como PWA en los celulares, usa HTTPS:
+
+1. En la PC, con la API corriendo en `http://127.0.0.1:8080`, abre otra terminal y ejecuta:
+
+```powershell
+.\tools\start-tunnel.ps1
+```
+
+2. Copia la URL `https://….trycloudflare.com` que muestra el script.
+3. En el iPhone, abre esa URL en **Safari** (no dentro de WhatsApp/Instagram/Facebook).
+4. Toca **Compartir → Añadir a pantalla de inicio → Añadir**.
+5. Abre el ícono **AlohaWin** desde la pantalla de inicio e inicia sesión.
+
+> La URL del túnel cambia cada vez que reinicias el script y requiere que la PC tenga internet y la API encendida. Para una URL fija se necesitaría un túnel con dominio propio o publicar la app en un servidor (sección 9). Si el portal del router lo permite, también puedes servir la API local con un certificado HTTPS propio y confiable, pero el túnel es la vía más simple.
 
 ---
 
-## 5. Service worker y caché
+## 7. Uso real: secretos, sello y estabilidad
 
-El service worker se registra al cargar la app y solo en contextos seguros (`https:` o `localhost`).
+### 7.1 Secretos persistentes
+
+Sin configuración, la API de desarrollo usa un `JWT_SECRET` por defecto y genera una clave Ed25519 efímera al arrancar. Con una clave efímera, **los reportes sellados antes de reiniciar dejan de verificar** en *Verificar sello* después de reiniciar la API (el reporte sigue guardado, pero la firma ya no corresponde a la clave pública actual). Para uso real:
+
+1. Genera una clave Ed25519 en una sola línea:
+
+```bash
+node -e "const{generateKeyPairSync}=require('crypto');process.stdout.write(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}).replace(/\n/g,'\\n'))"
+```
+
+2. Crea `backend/.env` (está en `.gitignore`, no se sube al repositorio) a partir de `backend/.env.example` y configura:
+
+```env
+NODE_ENV=development
+PORT=8080
+HOST=0.0.0.0
+DATABASE_URL=postgres://postgres:alohawin@127.0.0.1:55432/alohawin
+DATABASE_SSL=false
+JWT_SECRET=<64 caracteres aleatorios>
+SIGNING_PRIVATE_KEY_PEM="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+SIGNING_KEY_ID=local-2026-12
+WHATSAPP_DRY_RUN=true
+```
+
+3. Reinicia la API (`npm start`). A partir de ahí las firmas sobreviven reinicios.
+
+> No uses `NODE_ENV=production` en la PC local salvo que también configures `DATABASE_SSL=true` y entiendas los avisos de arranque; con `development` y secretos propios es suficiente para el local.
+
+### 7.2 Seguridad básica antes de operar
+
+- Cambia las contraseñas de `dueno` y `empleado`; desactiva usuarios de prueba.
+- Crea usuarios reales desde **Equipo** y asigna solo su sucursal.
+- No expongas el puerto `8080` a internet sin HTTPS y contraseñas fuertes.
+- Mantén la PC central actualizada y con respaldo periódico de PostgreSQL.
+
+### 7.3 Respaldo de PostgreSQL
+
+Ejemplo con el contenedor Docker de desarrollo:
+
+```powershell
+docker exec alohawin-pg pg_dump -U postgres -d alohawin -F c -f /tmp/alohawin.backup
+docker cp alohawin-pg:/tmp/alohawin.backup .\alohawin-backup.dump
+```
+
+Para restaurar (con cuidado, en una base existente o nueva):
+
+```powershell
+docker cp .\alohawin-backup.dump alohawin-pg:/tmp/alohawin.backup
+docker exec alohawin-pg pg_restore -U postgres -d alohawin --clean --if-exists /tmp/alohawin.backup
+```
+
+### 7.4 Que la API siga disponible
+
+`npm start` deja la API en primer plano: si cierras esa terminal o se apaga la PC, los celulares dejan de sincronizar. Para operación diaria, deja la terminal abierta (minimizada) y evita que Windows suspenda la PC. Si quieres que arranque sola al iniciar sesión, crea un acceso directo a una terminal que ejecute `cd backend && npm start`, o usa el `Dockerfile` con una política de reinicio.
+
+---
+
+## 8. Service worker y caché
+
+El service worker se registra al cargar la app, solo en contextos seguros (`https:` o `localhost`/`127.0.0.1`).
 
 | Recurso | Estrategia |
 |---|---|
 | Navegación (`/`) | Red primero; si falla, usa el shell cacheado. |
-| `index.html`, CSS, JS, manifest, íconos | Caché primero y actualización en segundo plano. |
+| `index.html`, CSS, JS, manifest, íconos | Caché primero y actualización en segundo plano (stale-while-revalidate). |
 | `/v1/*` y `/health*` | **Nunca** se cachean: los datos siempre vienen del servidor. |
 
 Consecuencias prácticas:
 
-- Si cambias archivos de `app/`, sube la versión de `CACHE_NAME` en [`app/sw.js`](../app/sw.js) (`alohawin-shell-v1.1.0`). Si no, algunos iPhone pueden seguir mostrando el shell anterior.
-- Tras un despliegue, el usuario puede necesitar cerrar y abrir la app una vez para recibir la versión nueva.
-- Si el service worker queda en mal estado durante una prueba, en Safari: **Ajustes → Safari → Avanzado → Datos de sitios web → Eliminar todos los datos**, o desinstala y vuelve a añadir la app.
+- Si cambias archivos de `app/`, sube `CACHE_NAME` en [`app/sw.js`](../app/sw.js) (`alohawin-shell-v1.2.0`) para forzar la limpieza de la caché anterior. Aunque el SW actualiza en segundo plano, subir la versión evita mezclar archivos viejos y nuevos.
+- Tras un despliegue, cierra y abre la app una vez (o recarga dos veces) para recibir la versión nueva.
+- En la PC, si el service worker queda en mal estado durante una prueba: DevTools → Application → Service Workers → Unregister, o borra datos del sitio.
+- En el celular por `http://<IP-LAN>` no hay service worker; siempre carga del servidor local. Si no hay red local, no hay app.
 
 ---
 
-## 6. WhatsApp Cloud API
+## 9. Opcional: HTTPS con túnel y despliegue en la nube
 
-### 6.1 Cómo funciona el canal
+### 9.1 Túnel rápido de Cloudflare
 
-```text
-Cierre del día anterior + apertura de hoy
-        │
-        ▼
-Worker de auditoría detecta el descuadre
-        │
-        ├── INSERT discrepancy_alerts
-        ├── INSERT notification_outbox (ALERTS_CREATED)
-        └── INSERT whatsapp_deliveries (una por alerta y Jefe)
-                 │
-                 ▼
-        Worker de WhatsApp (cada 5 s)
-                 │
-                 ├── Toma una entrega con FOR UPDATE SKIP LOCKED
-                 ├── Envía plantilla aprobada a Meta
-                 └── Marca SENT / reintenta con backoff / FAILED
-```
+El repositorio incluye [`tools/start-tunnel.ps1`](../tools/start-tunnel.ps1), que descarga `cloudflared`, verifica la API y devuelve una URL HTTPS pública temporal para instalar la PWA en iPhone/Android. Detén el túnel con `.\tools\start-tunnel.ps1 -Stop`.
 
-Destinatarios:
-
-- Usuarios con rol **MANAGER**.
-- Activos.
-- Asignados a la sucursal de la alerta.
-- Con `whatsapp_alerts_enabled = true`.
-- Con teléfono guardado en formato E.164.
-
-Solo se envían alertas de severidad **HIGH** o **CRITICAL** por defecto (`WHATSAPP_MIN_SEVERITY=HIGH`). Las demás quedan en la bandeja de la app.
-
-La entrega es idempotente por `dedupe_key = WA:{alertId}:{recipientId}`: si el worker se reintenta, no duplica el mensaje.
-
-### 6.2 Crear la app en Meta
-
-1. Entra a **Meta for Developers** y crea una app de tipo **Business**.
-2. Agrega el producto **WhatsApp**.
-3. Vincula tu **Meta Business Account**.
-4. Registra y verifica el número de teléfono del negocio. Debe ser un número que no esté en uso con la app normal de WhatsApp.
-5. En **WhatsApp → API Setup**, copia el **Phone Number ID**.
-6. Crea un **System User** en Business Settings y genera un **token permanente** con permisos de `whatsapp_business_messaging` y `whatsapp_business_management`.
-7. Guarda el token en un gestor de secretos. No lo escribas en el repositorio.
-8. Agrega el número del dueño como destinatario de prueba mientras la app esté en modo desarrollo.
-
-### 6.3 Crear la plantilla
-
-La API inicia la conversación con una **plantilla aprobada**; no se puede enviar texto libre a un número que no escribió primero.
-
-| Campo | Valor |
+| Punto | Detalle |
 |---|---|
-| Nombre | `alohawin_alerta_descuadre` |
-| Idioma | `es_MX` |
-| Categoría | **Utility** |
-| Variables | 5, en este orden |
+| Dependencia | La PC debe estar encendida y la API corriendo. |
+| URL | Cambia al reiniciar el túnel; una PWA instalada con la URL anterior deja de cargar datos. |
+| Seguridad | Mientras el túnel esté activo, la URL es pública: usa contraseñas fuertes. |
+| Estabilidad | Es para probar/instalar; no para producción permanente. |
 
-Cuerpo sugerido:
+### 9.2 Docker y Render (standby)
 
-```text
-AlohaWin: {{1}} reporta un descuadre en {{2}}. {{3}}
-Severidad: {{4}}. Fecha: {{5}}.
-Revisa la app para el detalle y para resolver la alerta.
-```
+El proyecto conserva [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore) y [`render.yaml`](../render.yaml). No son necesarios para el modo local. Si algún día se publica en la nube:
 
-Orden exacto de las variables que envía el backend:
-
-| # | Variable | Ejemplo |
-|---|---|---|
-| 1 | Sucursal | `Almacén Centro` |
-| 2 | Bebida | `Coca-Cola 600 ml` |
-| 3 | Mensaje | `Faltan 5 unidades…` |
-| 4 | Severidad | `Crítica` |
-| 5 | Fecha de negocio | `2026-11-14` |
-
-La plantilla debe tener **exactamente cinco variables**. Si Meta la aprueba con otro orden o con variables extra, los mensajes se rechazan o llegan mal.
-
-### 6.4 Configurar el backend
-
-Edita `backend/.env`:
-
-```env
-WHATSAPP_ENABLED=true
-WHATSAPP_DRY_RUN=false
-WHATSAPP_PHONE_NUMBER_ID=1234567890
-WHATSAPP_ACCESS_TOKEN=EAAG...
-WHATSAPP_TEMPLATE_NAME=alohawin_alerta_descuadre
-WHATSAPP_TEMPLATE_LANGUAGE=es_MX
-WHATSAPP_API_VERSION=v21.0
-WHATSAPP_MIN_SEVERITY=HIGH
-WHATSAPP_DEFAULT_COUNTRY_CODE=52
-```
-
-Reinicia la API. El arranque muestra:
-
-```text
-workers: true
-whatsappDryRun: false
-```
-
-Si `WHATSAPP_DRY_RUN=true`, las entregas se registran como `SENT` con un id `dry-run-…` sin llamar a Meta. Es el modo seguro para desarrollo y pruebas.
-
-### 6.5 Registrar el WhatsApp del dueño
-
-En la PWA:
-
-1. Entra con la cuenta del Jefe.
-2. Toca el avatar → **Mi cuenta**.
-3. Escribe el número con lada internacional, por ejemplo `+52 55 1234 5678` o `+5215512345678`.
-4. Deja activo **Recibir alertas críticas por WhatsApp**.
-5. Guarda.
-
-El backend normaliza el número a E.164. Si escribes 10 dígitos, asume México (`+52`). Para otros países usa el signo `+` y la lada completa.
-
-### 6.6 Revisar el estado del canal
-
-**Mi cuenta → Estado de WhatsApp** muestra:
-
-- Canal activo o apagado.
-- Modo prueba o real.
-- Credenciales completas o faltantes.
-- Severidad mínima.
-- Plantilla e idioma.
-- En cola, enviados, fallidos y omitidos.
-- Últimos 20 envíos con teléfono, fecha, severidad y estado.
-
-También puedes consultarlo con la API:
-
-```http
-GET /v1/whatsapp/status
-Authorization: Bearer <accessToken del Jefe>
-```
-
-### 6.7 Probar una alerta real
-
-Un descuadre necesita **cierre de ayer** y **apertura de hoy**. Abrir y cerrar el mismo día no genera descuadre.
-
-Flujo mínimo:
-
-1. Con el usuario Empleado, sella un `CLOSING` con fecha de ayer y una cantidad.
-2. Con el mismo Empleado, sella un `OPENING` con fecha de hoy y una cantidad menor.
-3. El worker de auditoría crea la alerta y encola el WhatsApp.
-4. El worker de WhatsApp envía la plantilla al Jefe.
-5. Confirma que el mensaje llega al iPhone con la app cerrada o el teléfono bloqueado.
-
-Ejemplo de sellado (requiere un `accessToken` de Empleado y un `beverageId` real):
-
-```bash
-curl -X POST https://tu-dominio/v1/reports/seal \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "clientUuid": "8b4c2f7e-1111-4222-8333-944455556666",
-    "type": "CLOSING",
-    "locationId": "00000000-0000-0000-0000-000000000001",
-    "businessDate": "2026-11-13",
-    "deviceId": "iphone-dueno",
-    "appVersion": "1.1.0",
-    "items": [
-      { "beverageId": "30000000-0000-0000-0000-000000000001", "quantity": 40 }
-    ]
-  }'
-```
-
-Repite con `"type": "OPENING"`, la fecha de hoy, otro `clientUuid` y `"quantity": 35`. La diferencia de 5 unidades sobre 40 es 12,5 %, así que la severidad será `CRITICAL`.
-
-> En desarrollo, la clave de firma es efímera. Las firmas dejan de verificar al reiniciar la API, pero las alertas y los envíos siguen funcionando.
-
-### 6.8 Prueba automatizada
-
-```bash
-cd backend
-npm test
-```
-
-La prueba **«las alertas críticas se encolan y envían por WhatsApp (dry run)»** verifica el flujo completo: sello → auditoría → alerta → `whatsapp_deliveries` → worker → estado `SENT`.
+- El plan gratuito de Render duerme el servicio por inactividad y su base gratuita caduca a los 30 días; no sirve para alertas 24/7 ni operación continua.
+- Genera `SIGNING_PRIVATE_KEY_PEM` y `JWT_SECRET` persistentes.
+- Ejecuta `npm run migrate` antes de arrancar (el contenedor ya lo hace).
+- Configura `DATABASE_SSL=true` y un PostgreSQL accesible.
+- Activa Meta Cloud API solo cuando tengas credenciales y plantilla aprobada (sección 8).
 
 ---
 
-## 7. Limitaciones y decisiones de iOS
-
-| Tema | Realidad | Decisión en AlohaWin |
-|---|---|---|
-| Web Push | Requiere iOS 16.4+, PWA instalada y permiso del usuario. | No es el canal crítico. |
-| App cerrada | Web Push y service worker no garantizan entrega. | WhatsApp llega por la app de WhatsApp, no por la PWA. |
-| Instalación | Solo desde Safari y con HTTPS. | Guía in-app con pasos concretos. |
-| Almacenamiento | Safari puede borrar datos de sitios poco usados. | La sesión se recupera con login; no se guardan datos críticos solo en el teléfono. |
-| Notificaciones | El usuario puede silenciar WhatsApp o el contacto. | El Jefe debe mantener el número y las notificaciones activas. |
-| Cámara/archivos | La PWA actual no sube fotos. | Fase 2: evidencia de conteos. |
-| Offline | Solo se cachea el shell, no los datos. | Los datos siempre vienen de la API; sin red se muestra el último render y un aviso. |
-
-**Por qué WhatsApp y no solo push:** una plantilla de WhatsApp es un mensaje de negocio que Meta entrega aunque la PWA esté cerrada, el teléfono bloqueado o el usuario no haya abierto la app en días. No depende del service worker ni del permiso de notificaciones del navegador.
-
----
-
-## 8. Despliegue en producción
-
-### 8.1 Variables mínimas
-
-```env
-NODE_ENV=production
-PORT=8080
-HOST=0.0.0.0
-DATABASE_URL=postgres://usuario:clave@host:5432/alohawin
-DATABASE_SSL=true
-JWT_SECRET=<32+ caracteres aleatorios>
-SIGNING_PRIVATE_KEY_PEM="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
-SIGNING_KEY_ID=2026-11
-CORS_ORIGIN=https://tu-dominio
-TRUST_PROXY=true
-WORKERS_ENABLED=true
-WHATSAPP_ENABLED=true
-WHATSAPP_DRY_RUN=false
-WHATSAPP_PHONE_NUMBER_ID=...
-WHATSAPP_ACCESS_TOKEN=...
-WHATSAPP_TEMPLATE_NAME=alohawin_alerta_descuadre
-WHATSAPP_TEMPLATE_LANGUAGE=es_MX
-WHATSAPP_MIN_SEVERITY=HIGH
-```
-
-Notas:
-
-- **HTTPS:** termina TLS en el proxy o en la plataforma. Con `TRUST_PROXY=true` la API respeta `X-Forwarded-Proto`.
-- **Secretos:** usa Secret Manager, variables del proveedor o un `.env` fuera del repositorio. Nunca subas el token de Meta.
-- **Firma:** en producción `SIGNING_PRIVATE_KEY_PEM` es obligatoria. Sin ella la API no arranca.
-- **Workers:** el worker de outbox y el de WhatsApp corren dentro del proceso de la API. Si despliegas **varias réplicas**, deja `WORKERS_ENABLED=true` en una sola o agrega un bloqueo de líder; si no, varias réplicas competirán por la cola (el `SKIP LOCKED` evita duplicados, pero multiplica el consumo).
-- **PWA_DIR:** solo si la carpeta `app/` no queda junto al backend. Por defecto la API resuelve `../../app` desde `backend/src`.
-- **Migraciones:** ejecuta `npm run migrate` antes de arrancar la versión nueva. `schema/schema.sql` es la línea base y las migraciones son idempotentes.
-- **Backups:** programa respaldos de PostgreSQL y prueba una restauración antes del piloto.
-
-### 8.2 Verificación después de publicar
-
-| Prueba | Cómo |
-|---|---|
-| La PWA carga por HTTPS | Abre `/` y confirma que no hay errores de consola. |
-| El manifest es válido | DevTools → Application → Manifest; sin errores de íconos. |
-| El service worker controla la página | DevTools → Application → Service Workers. |
-| La API responde | `GET /health` y `GET /health/db`. |
-| El login funciona | Entra con la cuenta del dueño. |
-| El refresh funciona | Recarga la página; la sesión debe seguir activa. |
-| WhatsApp está configurado | **Mi cuenta → Estado de WhatsApp** debe decir *Real* y *Credenciales listas*. |
-| Llega una alerta real | Genera un descuadre y confirma el mensaje en el iPhone. |
-
-### 8.3 Checklist antes de entregar el iPhone
-
-- [ ] HTTPS activo y certificado válido.
-- [ ] `JWT_SECRET` y `SIGNING_PRIVATE_KEY_PEM` configurados.
-- [ ] Contraseña del dueño cambiada; usuarios de prueba desactivados.
-- [ ] Sucursal, zona horaria y catálogo reales cargados.
-- [ ] WhatsApp del dueño guardado y alertas activadas.
-- [ ] Plantilla aprobada y `WHATSAPP_DRY_RUN=false`.
-- [ ] Alerta de prueba recibida con la app cerrada.
-- [ ] PWA añadida a la pantalla de inicio y abierta en modo `standalone`.
-- [ ] Backup de la base y plan de restauración probados.
-
-### 8.4 Despliegue con Docker y Render
-
-El repositorio incluye todo lo necesario para publicar con una URL fija:
-
-| Archivo | Función |
-|---|---|
-| [`Dockerfile`](../Dockerfile) | Imagen única con API, PWA, workers y migraciones. |
-| [`.dockerignore`](../.dockerignore) | Excluye `node_modules`, tests, docs y `tools`. |
-| [`render.yaml`](../render.yaml) | Blueprint de Render: servicio web + PostgreSQL. |
-
-**Probar la imagen en la computadora**
-
-```bash
-docker build -t alohawin:local .
-```
-
-La imagen corre en `NODE_ENV=production`, así que exige `JWT_SECRET` y `SIGNING_PRIVATE_KEY_PEM`. Genera la clave con:
-
-```bash
-node -e "const{generateKeyPairSync}=require('crypto');process.stdout.write(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}))"
-```
-
-En PowerShell, la variable de entorno debe llevar la clave en una sola línea con `\n` literales. El backend los convierte en saltos de línea:
-
-```powershell
-docker build -t alohawin:local .
-
-docker run --rm -p 8090:8080 `
-  -e DATABASE_URL="postgres://postgres:alohawin@host.docker.internal:55432/alohawin" `
-  -e JWT_SECRET="<64 caracteres aleatorios>" `
-  -e SIGNING_PRIVATE_KEY_PEM="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n" `
-  -e WHATSAPP_DRY_RUN=true `
-  alohawin:local
-```
-
-Abre `http://127.0.0.1:8090/`. El contenedor aplica las migraciones al arrancar y sirve la PWA y `/v1` en el mismo origen.
-
-**Publicar en Render**
-
-1. Sube el proyecto a un repositorio de GitHub. Render despliega desde Git, no desde la carpeta local.
-2. En Render: **New → Blueprint** y elige el repositorio. Render lee `render.yaml`.
-3. Define los secretos que el blueprint deja vacíos:
-   - `SIGNING_PRIVATE_KEY_PEM`: la clave generada arriba, con `\n` literales.
-   - `WHATSAPP_PHONE_NUMBER_ID` y `WHATSAPP_ACCESS_TOKEN` cuando tengas Meta.
-   - `JWT_SECRET` se genera automáticamente.
-4. Espera el primer deploy; las migraciones corren solas.
-5. Abre la **Shell** del servicio y crea el primer Jefe:
-   ```bash
-   cd backend && npm run seed
-   ```
-6. Entra a la URL `https://alohawin.onrender.com`, inicia sesión con `dueno`, cambia la contraseña y registra el WhatsApp del dueño.
-7. Cuando Meta esté listo, cambia `WHATSAPP_DRY_RUN=false` y redespliega.
-
-**Límites que debes conocer**
-
-| Tema | Implicación |
-|---|---|
-| Plan `free` | El servicio se duerme por inactividad y los workers dejan de procesar la cola. Para alertas reales usa `starter` o superior. |
-| Base `free` de Render | Caduca a los 30 días. Para el piloto usa una base de pago o un PostgreSQL externo. |
-| Réplicas | Deja una sola instancia con `WORKERS_ENABLED=true` hasta implementar un bloqueo de líder. |
-| Health check | Render usa `/health`; la base se comprueba con `/health/db`. |
-| Migraciones | Se ejecutan en cada arranque; son idempotentes. Si prefieres un job separado, quita `npm run migrate` del `CMD`. |
-
-> El blueprint usa `plan: free` para que puedas validar el despliegue sin costo. Cambia el plan en Render antes de usarlo con alertas reales.
-
----
-
-## 9. Solución de problemas
+## 10. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 |---|---|---|
-| No aparece *Añadir a pantalla de inicio* | La página se abrió fuera de Safari o por HTTP. | Abre la URL en Safari con HTTPS. |
+| El celular no abre `http://IP:8080` | Red distinta, IP incorrecta, firewall o API caída. | Verifica `ipconfig`, misma Wi-Fi, regla de firewall del puerto 8080, y que `/health` responda en la PC. |
+| No aparece *Instalar app* en el celular | La página se abrió por `http://IP-LAN` (sin HTTPS). | En la PC instala desde `http://127.0.0.1:8080`; en celulares usa el túnel HTTPS o guarda la URL como acceso directo. |
+| No aparece *Añadir a pantalla de inicio* en iPhone | Se abrió fuera de Safari o por HTTP. | Abre la URL HTTPS en Safari. |
 | La app abre con barra de Safari | Se abrió desde un marcador, no desde el ícono. | Ábrela desde el ícono de la pantalla de inicio. |
-| El service worker no se registra | Contexto no seguro o Safari con datos bloqueados. | Usa HTTPS o `localhost`; revisa Ajustes de Safari. |
-| La app muestra una versión vieja | Caché del shell anterior. | Sube `CACHE_NAME` en `sw.js`, redespliega y reabre la app. |
-| «No se pudo conectar con el servidor» | API caída, URL equivocada o sin red. | Revisa `/health`, la URL de la API y la conexión del iPhone. |
-| La sesión expira muy rápido | `ACCESS_TOKEN_TTL_SECONDS` bajo o refresh revocado. | Revisa la configuración y vuelve a iniciar sesión. |
-| No llega el WhatsApp | Canal apagado, modo prueba, sin teléfono, sin plantilla o severidad baja. | Revisa **Estado de WhatsApp**, el teléfono del Jefe y `WHATSAPP_MIN_SEVERITY`. |
-| Meta responde error 132000 | La cantidad de variables no coincide con la plantilla. | Corrige la plantilla o el orden de las cinco variables. |
-| Meta responde error 131047 | Se intentó escribir fuera de la ventana de 24 h sin plantilla. | Usa siempre la plantilla aprobada para iniciar la conversación. |
-| Meta responde error 190 | Token vencido o inválido. | Genera un token permanente nuevo y reinicia la API. |
-| Los envíos quedan en `FAILED` | Se agotaron los 5 intentos con backoff. | Revisa `last_error` en **Estado de WhatsApp** y la configuración de Meta. |
+| El service worker no se registra | Contexto no seguro (IP por HTTP). | Usa `localhost`/`127.0.0.1` o HTTPS. |
+| La app muestra una versión vieja | Caché del shell anterior. | Sube `CACHE_NAME` en `sw.js`, reinicia la API y recarga/cierra y abre la app. |
+| «No se pudo conectar con el servidor» | API caída, IP/URL equivocada o sin red local. | Revisa `/health` en la PC, la URL y la conexión Wi-Fi. |
+| La sesión expira rápido | `ACCESS_TOKEN_TTL_SECONDS` bajo o refresh revocado. | Revisa configuración y vuelve a iniciar sesión. |
+| El botón de WhatsApp no aparece | Ningún gerente activo de la sucursal tiene teléfono. | Entra como gerente → **Mi cuenta** → escribe el WhatsApp con lada internacional y guarda. |
+| WhatsApp abre otro chat o no abre | Número mal configurado o app no instalada. | Revisa el teléfono del gerente en **Mi cuenta** (E.164). En celular debe tener WhatsApp instalado. |
+| «Verificar sello» dice no válido tras reiniciar | Se usó la clave Ed25519 efímera de desarrollo. | Configura `SIGNING_PRIVATE_KEY_PEM` persistente (sección 7.1). |
+| No se puede sellar cierre | Falta la apertura de hoy o el cierre ya existe. | Registra primero la apertura; solo hay un cierre por sucursal y fecha. |
+| El gerente no puede sellar | El sellado es exclusivo de `EMPLOYEE`. | Inicia sesión con un usuario Empleado para contar. |
+| No llega una alerta automática por WhatsApp | Cloud API está en dry-run o sin credenciales Meta. | Es opcional; el reporte se comparte por `wa.me`. Para activar alertas, configura Meta y `WHATSAPP_DRY_RUN=false`. |
 | El número se guarda mal | Falta lada internacional o hay caracteres raros. | Usa `+52…` completo; el backend normaliza a E.164. |
-| El Jefe no recibe porque no está asignado | El usuario no tiene la sucursal de la alerta. | Edita el usuario y asigna la sucursal correcta. |
 
 ---
 
-## 10. Referencias
+## 11. Referencias
 
 - [`README.md`](../README.md) — arranque rápido y estado del proyecto.
-- [`docs/04-auditoria-notificaciones.md`](04-auditoria-notificaciones.md) — algoritmo, severidad, outbox y canales.
+- [`docs/03-ui-ux-jefe.md`](03-ui-ux-jefe.md) — diseño de la interfaz de gerente y notas de la app de conteo.
+- [`docs/04-auditoria-notificaciones.md`](04-auditoria-notificaciones.md) — algoritmo de descuadres y alertas.
 - [`docs/05-modulos-api.md`](05-modulos-api.md) — endpoints, RBAC y contratos.
-- [`backend/.env.example`](../backend/.env.example) — todas las variables de entorno.
-- [`backend/src/modules/notifications/whatsapp.ts`](../backend/src/modules/notifications/whatsapp.ts) — plantilla, destinatarios y encolado.
-- [`backend/src/modules/notifications/whatsapp-worker.ts`](../backend/src/modules/notifications/whatsapp-worker.ts) — reintentos y estados.
+- [`backend/.env.example`](../backend/.env.example) — variables de entorno.
+- [`backend/src/modules/reports/routes.ts`](../backend/src/modules/reports/routes.ts) — estado del día, reportes y verificación.
+- [`backend/src/modules/notifications/routes.ts`](../backend/src/modules/notifications/routes.ts) — destinatarios de WhatsApp y estado del canal.
 - [`schema/migrations/001_whatsapp_notifications.sql`](../schema/migrations/001_whatsapp_notifications.sql) — tabla `whatsapp_deliveries` y triggers.

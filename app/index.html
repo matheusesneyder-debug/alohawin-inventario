@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#10213D" />
-  <meta name="description" content="Panel del Jefe de AlohaWin Inventario: ventas estimadas, semáforo de stock, productos, alertas y equipo." />
+  <meta name="description" content="AlohaWin Inventario: conteos desde el celular, reportes con fecha y sello, y envío directo por WhatsApp." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -43,6 +43,15 @@
     </symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="m9 6 6 6-6 6"/>
+    </symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5" y="4" width="14" height="17" rx="2.2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 14h6M9 18h4"/>
+    </symbol>
+    <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.2 12a8.8 8.8 0 1 0 2.7-6.4"/><path d="M3 4.5v5h5"/><path d="M12 7.5V12l3 1.8"/>
+    </symbol>
+    <symbol id="i-whatsapp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11.6a7.7 7.7 0 0 1-11.4 6.8L4 20l1.7-4.4A7.7 7.7 0 1 1 20 11.6Z"/><path d="M8.9 8.5c.3-.4.7-.3.9.1l.7 1.5c.1.3.1.5-.1.7l-.5.6c.5 1 1.3 1.7 2.3 2.2l.6-.5c.2-.2.4-.2.7-.1l1.5.7c.4.2.5.6.1.9-.8.8-2 .8-3.2.3a7.1 7.1 0 0 1-3.7-3.7c-.5-1.1-.4-2.1.2-2.7Z"/>
     </symbol>
   </svg>
 
@@ -187,6 +196,25 @@
           <div class="list" id="alert-list"></div>
         </section>
 
+        <!-- ============================ REPORTES ========================== -->
+        <section class="screen" data-screen="reports" aria-label="Reportes">
+          <header class="screen-head">
+            <div>
+              <h1>Reportes</h1>
+              <p class="head-sub" id="reports-sub">Conteos sellados por fecha</p>
+            </div>
+            <button class="icon-btn" id="reports-refresh" aria-label="Actualizar reportes">
+              <svg><use href="#i-refresh"/></svg>
+            </button>
+          </header>
+          <div class="segmented" id="report-filters" role="tablist">
+            <button class="seg is-active" data-report-range="today" role="tab" aria-selected="true">Hoy</button>
+            <button class="seg" data-report-range="7d" role="tab" aria-selected="false">7 días</button>
+            <button class="seg" data-report-range="all" role="tab" aria-selected="false">Todos</button>
+          </div>
+          <div class="list" id="report-list"></div>
+        </section>
+
         <!-- ============================= EQUIPO =========================== -->
         <section class="screen" data-screen="team" aria-label="Equipo">
           <header class="screen-head">
@@ -200,21 +228,68 @@
           </header>
           <div class="list" id="team-list"></div>
         </section>
+
+        <!-- ============================= CONTEO =========================== -->
+        <section class="screen" data-screen="count" aria-label="Conteo">
+          <header class="screen-head">
+            <div>
+              <h1>Conteo</h1>
+              <p class="head-sub" id="count-sub">Apertura, entradas y cierre</p>
+            </div>
+            <div class="head-actions">
+              <button class="icon-btn" id="count-refresh" aria-label="Actualizar estado del día">
+                <svg><use href="#i-refresh"/></svg>
+              </button>
+              <button class="avatar" id="count-avatar-btn" aria-label="Abrir mi cuenta">··</button>
+            </div>
+          </header>
+          <div id="count-status"></div>
+          <div class="count-options" id="count-actions"></div>
+          <p class="hint">Cada conteo se sella en el servidor con fecha y queda en Mis envíos.</p>
+        </section>
+
+        <!-- =========================== MIS ENVÍOS ========================= -->
+        <section class="screen" data-screen="history" aria-label="Mis envíos">
+          <header class="screen-head">
+            <div>
+              <h1>Mis envíos</h1>
+              <p class="head-sub" id="history-sub">Tus conteos sellados</p>
+            </div>
+            <button class="icon-btn" id="history-refresh" aria-label="Actualizar mis envíos">
+              <svg><use href="#i-refresh"/></svg>
+            </button>
+          </header>
+          <div class="segmented" id="history-filters" role="tablist">
+            <button class="seg" data-history-range="today" role="tab" aria-selected="false">Hoy</button>
+            <button class="seg" data-history-range="7d" role="tab" aria-selected="false">7 días</button>
+            <button class="seg is-active" data-history-range="all" role="tab" aria-selected="true">Todos</button>
+          </div>
+          <div class="list" id="history-list"></div>
+        </section>
       </div>
 
       <nav class="tabbar" id="tabbar" aria-label="Navegación principal" hidden>
-        <button class="tab active" data-tab="home" aria-current="page">
+        <button class="tab active" data-tab="home" data-role="MANAGER" aria-current="page">
           <svg><use href="#i-home"/></svg><span>Inicio</span>
         </button>
-        <button class="tab" data-tab="inventory">
+        <button class="tab" data-tab="inventory" data-role="MANAGER">
           <svg><use href="#i-box"/></svg><span>Inventario</span>
         </button>
-        <button class="tab" data-tab="alerts">
+        <button class="tab" data-tab="reports" data-role="MANAGER">
+          <svg><use href="#i-clipboard"/></svg><span>Reportes</span>
+        </button>
+        <button class="tab" data-tab="alerts" data-role="MANAGER">
           <svg><use href="#i-bell"/></svg><span>Alertas</span>
           <span class="tab-badge" id="tab-alert-badge" hidden>0</span>
         </button>
-        <button class="tab" data-tab="team">
+        <button class="tab" data-tab="team" data-role="MANAGER">
           <svg><use href="#i-users"/></svg><span>Equipo</span>
+        </button>
+        <button class="tab" data-tab="count" data-role="EMPLOYEE">
+          <svg><use href="#i-clipboard"/></svg><span>Conteo</span>
+        </button>
+        <button class="tab" data-tab="history" data-role="EMPLOYEE">
+          <svg><use href="#i-history"/></svg><span>Mis envíos</span>
         </button>
       </nav>
 
@@ -223,8 +298,8 @@
         <div class="login-card">
           <img class="login-logo" src="icons/icon-192.png" alt="" width="64" height="64" />
           <span class="eyebrow">AlohaWin Inventario</span>
-          <h1>Panel del Jefe</h1>
-          <p class="login-sub">Entra con el usuario que creó el dueño.</p>
+          <h1>Tu inventario, al día</h1>
+          <p class="login-sub">Empleados: registren apertura, entradas y cierre. Jefes: revisen reportes con fecha y sello.</p>
 
           <form id="login-form" novalidate>
             <label class="field">
@@ -242,9 +317,9 @@
             <button class="btn btn-primary btn-block" id="login-submit" type="submit">Entrar</button>
           </form>
 
-          <p class="login-hint">No hay registro público: las cuentas las crea el dueño desde Equipo.</p>
-          <button class="link-btn login-install" type="button" id="login-install">Instalar en el iPhone</button>
-          <p class="login-foot">v1.1 · <span id="login-api">API</span></p>
+          <p class="login-hint">No hay registro público: el Jefe crea las cuentas desde Equipo.</p>
+          <button class="link-btn login-install" type="button" id="login-install">Instalar app</button>
+          <p class="login-foot">v1.2 · <span id="login-api">API</span></p>
         </div>
       </div>
 

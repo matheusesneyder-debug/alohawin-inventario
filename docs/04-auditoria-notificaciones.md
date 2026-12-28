@@ -1,5 +1,7 @@
 # 04 · Auditoría de cuadres y notificaciones
 
+> **Nota de implementación (v1.2.0):** este documento describe el canal **automático** de alertas con WhatsApp Cloud API (Meta), que hoy queda en **standby / dry-run** y requiere credenciales para enviar de verdad. El flujo operativo actual de reportes usa **WhatsApp directo** desde la PWA: el empleado o gerente abre `https://wa.me/<número del gerente>?text=<reporte>` y confirma el envío en WhatsApp; no depende de Meta Cloud API ni de `whatsapp_deliveries`. Las alertas de descuadre sí se crean en la bandeja in-app de la PWA. Ver [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
+
 ## 1. Objetivo
 
 Detectar, en segundos, que el **inventario de apertura de hoy** no coincide con el **cierre de ayer** y avisar al jefe por **WhatsApp**, incluso si la PWA está cerrada o el teléfono bloqueado.

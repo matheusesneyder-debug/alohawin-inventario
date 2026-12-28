@@ -10,7 +10,7 @@ Diseñar una plataforma móvil para que:
 
 No hay integración con POS, básculas ni lectores. La única fuente de inventario es el conteo humano firmado.
 
-> **Implementación actual (noviembre 2026):** la PWA del Jefe vive en [`app/`](../app/) y se sirve desde la misma API. El canal crítico es **WhatsApp Cloud API**; la bandeja in-app es el respaldo y Web Push/FCM queda como complemento para una futura app móvil. Ver [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
+> **Implementación actual (diciembre 2026, v1.2.0):** modo **local**, sin nube obligatoria. La **computadora central** ejecuta PostgreSQL + API Fastify y sirve la PWA en [`app/`](../app/); la PWA se instala ahí en `http://127.0.0.1:8080` y los celulares de la misma red local la usan en `http://<IP-LAN>:8080`. La PWA tiene interfaz de **Empleado** (Conteo: apertura/entrada/cierre y Mis envíos) y de **Gerente** (Inicio, Inventario, Reportes por fecha, Alertas, Equipo). Los reportes sellados se comparten por **WhatsApp directo** con `wa.me/<número del gerente>` y el texto prellenado, sin Meta Cloud API; la cola de Cloud API y Web Push/FCM quedan como canal automático opcional/standby. Ver [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
 
 ## 2. Supuestos y restricciones
 
@@ -18,7 +18,7 @@ No hay integración con POS, básculas ni lectores. La única fuente de inventar
 |---|---|
 | Conectividad | Intermitente en almacén. La app del empleado debe funcionar offline y sincronizar al recuperar señal. |
 | Volumen inicial | 1–20 sucursales, 50–1.000 SKUs, 5–50 usuarios. PostgreSQL de una sola instancia es más que suficiente. |
-| Dispositivos | Android e iOS. El Jefe recibe alertas críticas por WhatsApp y puede instalar la PWA en el iPhone. |
+| Dispositivos | Celulares Android/iOS de empleados y gerente en la red local del negocio, más la computadora central (servidor y PWA instalable). El reporte se comparte por WhatsApp; instalar la PWA en celular requiere HTTPS. |
 | Roles | `EMPLOYEE` y `MANAGER`. Sin permisos granulares en v1, pero con tabla `roles` extensible. |
 | Idiomas | Español inicial; los textos generados se centralizan para permitir i18n. |
 | Moneda / zona horaria | Configurables por sucursal. El "día de negocio" se calcula en la zona de la sucursal, nunca en UTC del servidor. |

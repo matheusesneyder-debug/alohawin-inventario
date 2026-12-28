@@ -68,7 +68,7 @@ alohawin/
 └── package.json
 ```
 
-> **Implementación actual:** la API vive en [`backend/src/`](../backend/src/) y la PWA del Jefe en [`app/`](../app/). La PWA se sirve desde la misma API en `/`, y los endpoints quedan bajo `/v1`. El árbol anterior describe la organización objetivo para una app móvil nativa; los módulos implementados hoy son `auth`, `users`, `locations`, `catalog`, `reports`, `alerts`, `dashboard`, `notifications` y `whatsapp`.
+> **Implementación actual (v1.2.0):** la API vive en [`backend/src/`](../backend/src/) y la PWA en [`app/`](../app/). La PWA se sirve desde la misma API en `/` y los endpoints quedan bajo `/v1`; funciona en la PC central (`http://127.0.0.1:8080`) y en celulares de la red local (`http://<IP-LAN>:8080`), con interfaz distinta para `EMPLOYEE` (Conteo / Mis envíos) y `MANAGER` (Inicio / Inventario / Reportes / Alertas / Equipo). El árbol anterior describe la organización objetivo para una app móvil nativa; los módulos implementados hoy son `auth`, `users`, `locations`, `catalog`, `reports`, `alerts`, `dashboard`, `notifications` y `whatsapp`. El envío de reportes por WhatsApp es directo con `wa.me` al teléfono del gerente; la cola de Meta Cloud API queda en standby para alertas automáticas.
 
 ## 2. Módulos de la app móvil
 
@@ -244,6 +244,7 @@ Errores consistentes:
 | POST | `/auth/refresh` | público (refresh) | Rotación de refresh token. |
 | POST | `/auth/logout` | ambos | Revoca refresh y token push del dispositivo. |
 | GET | `/me` | ambos | Perfil, rol y sucursales. |
+| PATCH | `/me` | ambos | Edita el perfil propio: `fullName`, `phone` (E.164) y `whatsappAlertsEnabled`. No permite cambiar rol, sucursales ni estado. |
 | POST | `/me/password` | ambos | Cambio de contraseña. |
 
 ### 4.2 Catálogo
@@ -259,10 +260,11 @@ Errores consistentes:
 
 | Método | Ruta | Rol | Descripción |
 |---|---|---|---|
-| GET | `/reports/today?locationId` | ambos | Estado del día: apertura, entradas, cierre. |
-| POST | `/reports/seal` | empleado | Sella un reporte completo. |
-| GET | `/reports/:id` | ambos | Detalle (empleado solo si es suyo o de su sucursal). |
-| GET | `/reports?from&to&type` | ambos | Historial paginado. |
+| GET | `/reports/status?locationId` | ambos | Estado agregado del día: sucursal, `businessDate` y progreso (`openingDone`, `closingDone`, `entriesCount`). No expone reportes de otros. |
+| GET | `/reports/today?locationId` | ambos | Reportes de hoy: el gerente ve todos; el empleado solo los propios. |
+| POST | `/reports/seal` | empleado | Sella un reporte completo. El gerente recibe `403 ROLE_FORBIDDEN`. |
+| GET | `/reports/:id` | ambos | Detalle. El empleado solo puede ver los suyos (`403 REPORT_FORBIDDEN`); el gerente ve los de sus sucursales. |
+| GET | `/reports?from&to&type` | ambos | Historial paginado. El empleado solo ve sus propios reportes; el gerente ve todos los de sus sucursales. |
 | GET | `/reports/:id/verify` | jefe | Verifica hash y firma. |
 | POST | `/reports/:id/void` | jefe | Anula con motivo (contenido intacto). |
 | POST | `/reports/:id/recount` | jefe | Solicita reconteo al empleado. |
@@ -345,7 +347,8 @@ Respuesta:
 | POST | `/alerts/:id/dismiss` | jefe | Descarta con motivo. |
 | GET | `/notifications` | ambos | Centro in-app. |
 | POST | `/notifications/:id/read` | ambos | Marca leída (push o WhatsApp). |
-| GET | `/whatsapp/status` | jefe | Estado del canal, conteos y últimos envíos. |
+| GET | `/whatsapp/recipients?locationId` | ambos | Gerentes activos con teléfono para compartir reportes. El empleado solo obtiene los de su sucursal; el gerente puede filtrar o ver todos. Devuelve `{ id, fullName, phone, waPhone }` con `waPhone` solo dígitos. |
+| GET | `/whatsapp/status` | jefe | Estado del canal Meta (opcional/standby), conteos y últimos envíos. |
 | POST | `/devices/push-token` | ambos | Registra/actualiza token push (complementario). |
 | DELETE | `/devices/push-token` | ambos | Desactiva token del dispositivo. |
 
@@ -363,8 +366,11 @@ Respuesta:
 | Recurso | Empleado | Jefe |
 |---|---|---|
 | Ver su perfil | ✅ | ✅ |
-| Crear reporte en su sucursal | ✅ | ❌ (solo consulta) |
-| Ver reportes de su sucursal | Solo los propios | ✅ |
+| Editar su propio perfil (`PATCH /me`) | ✅ | ✅ |
+| Crear/seleccionar reporte en su sucursal | ✅ | ❌ (solo consulta) |
+| Ver reportes de su sucursal | **Solo los propios** | ✅ (todos) |
+| Ver el detalle de un reporte ajeno | ❌ (`403 REPORT_FORBIDDEN`) | ✅ |
+| Verificar sello de un reporte | ❌ | ✅ |
 | Anular reporte | ❌ | ✅ con motivo |
 | Ver dashboard/analítica | ❌ | ✅ |
 | Ver precisión de otros | ❌ | ✅ |
@@ -372,19 +378,23 @@ Respuesta:
 | Resolver alerta | ❌ | ✅ |
 | Crear/editar usuarios | ❌ | ✅ (si se habilita) |
 | Solicitar auditoría total | ❌ | ✅ |
+| Obtener destinatarios de WhatsApp de gerentes | Solo gerentes de su sucursal | Todos o filtrados por sucursal |
+| Compartir reporte por WhatsApp (`wa.me`) | ✅ (desde su reporte) | ✅ |
 | Recibir alertas de descuadre (WhatsApp + in-app) | ❌ | ✅ |
-| Ver estado del canal de WhatsApp | ❌ | ✅ |
+| Ver estado del canal de WhatsApp Meta | ❌ | ✅ |
 
 El backend aplica el filtro por `location_id` de `user_locations`; nunca confía en un `locationId` del cliente sin verificar pertenencia.
 
-## 6. Sincronización y contratos
+## 6. Sincronización, sellado y WhatsApp directo
 
-- Zod en `packages/shared` valida el body en la app y en la API. Un solo esquema, dos usos.
-- La app genera `clientUuid` (UUID v4) al crear el borrador, no al enviar.
-- El servidor responde `200` con el reporte existente si el `client_uuid` ya fue sellado (idempotencia).
-- La app guarda el `contentHash` y la firma para mostrarlos en el historial.
-- Catálogo versionado: `GET /catalog` devuelve `version`; si cambia, se invalida el cache local.
+- Zod en `packages/shared` (y `backend/src/modules/reports/seal-report.ts`) valida el body en la API; la PWA replica las reglas de la hoja de conteo.
+- La app genera `clientUuid` (UUID v4) al abrir la hoja de conteo y lo conserva si el envío falla y se reintenta; así el sellado es idempotente.
+- El servidor responde con el reporte existente si el `client_uuid` ya fue sellado; no crea duplicados.
+- La app muestra el `contentHash` y la firma en el detalle; el gerente puede verificar el sello con `GET /reports/:id/verify`.
+- Catálogo versionado: `GET /catalog` devuelve `version`; la PWA lo recarga al abrir la hoja de conteo (`ensureCountCatalog(true)`).
 - Los importes se manejan en centavos o `numeric` serializado como string, nunca `float`.
+- **Reporte por WhatsApp directo:** el detalle del reporte pide `GET /whatsapp/recipients`; la PWA arma el texto con sucursal, fecha, tipo, empleado, sellado, folio, productos, merma, factura/remisión, notas y sello corto, y abre `https://wa.me/<waPhone>?text=<texto codificado>`. Si hay varios destinatarios, un selector actualiza el enlace. El envío real lo confirma la persona en WhatsApp; la API no interviene ni marca `whatsapp_deliveries`.
+- **Offline:** la PWA cachea el shell y muestra errores claros si la API local no responde. El reporte solo se considera entregado cuando el servidor lo sella; no hay cola offline robusta todavía.
 
 ## 7. Manejo de errores de negocio
 
@@ -403,13 +413,17 @@ El backend aplica el filtro por `location_id` de `user_locations`; nunca confía
 
 ## 8. Despliegue
 
+**Modo local (recomendado para el local):** PostgreSQL + API Fastify + PWA en la computadora central; los celulares entran por la red local a `http://<IP-LAN>:8080`. La PWA se instala en la PC desde `http://127.0.0.1:8080`; los celulares usan la app en navegador salvo que se publique por HTTPS. El detalle operativo está en [`docs/07-pwa-instalacion.md`](07-pwa-instalacion.md).
+
+**Modo nube (opcional/standby):**
+
 ```text
 GitHub Actions
   ├─ lint + typecheck + tests
   ├─ build imagen API + PWA
   ├─ migraciones (job separado, con backup)
-  ├─ deploy API/PWA → Cloud Run (0–N instancias)
-  ├─ deploy Worker → Cloud Run (min=1) o WORKERS_ENABLED en una réplica
+  ├─ deploy API/PWA → Cloud Run / Render / Docker (0–N instancias)
+  ├─ deploy Worker → min=1 o WORKERS_ENABLED en una réplica
   └─ EAS Build/Update → Android/iOS (fase 2)
 ```
 
@@ -418,15 +432,16 @@ GitHub Actions
 - Migraciones con backup previo y prueba en staging.
 - Health checks: `/health` (proceso) y `/health/db` (conexión). El estado de WhatsApp se consulta en `/v1/whatsapp/status`.
 - Feature flags: `WORKERS_ENABLED`, `WHATSAPP_ENABLED`, `WHATSAPP_DRY_RUN`, `suggestions_enabled`, `special_audit_enabled`.
+- En local, fija `JWT_SECRET` y `SIGNING_PRIVATE_KEY_PEM` persistentes en `backend/.env` para que los sellos sigan verificando tras reiniciar la API.
 
 ## 9. Pruebas por módulo
 
 | Nivel | Qué se prueba |
 |---|---|
 | Unitarias | Comparación, severidad, copy, cálculo de cobertura, precisión, canonicalización de firma. |
-| Integración | Sellado + trigger + outbox + auditoría + WhatsApp (dry run) con PostgreSQL real. |
+| Integración | Sellado + trigger + outbox + auditoría + WhatsApp (dry run) con PostgreSQL real; perfil propio (`PATCH /me`), destinatarios por sucursal, estado del día, reportes propios, bloqueo de sellado a gerente y detalle ajeno bloqueado (10 pruebas). |
 | Contrato | Zod schemas compartidos, respuestas de API, códigos de error. |
-| E2E | PWA en iPhone: login, dashboard, inventario, alertas, equipo y recepción del WhatsApp. |
+| E2E | PWA en la PC y en navegador móvil: login por rol, Conteo (apertura/entrada/cierre con merma), Mis envíos, Reportes por fecha, detalle, verificación de sello, `wa.me` y Mi cuenta. |
 | Carga | 50 sellados simultáneos, 10k ítems, worker con 1k outbox pendientes. |
 | Seguridad | RBAC, IDOR por `locationId`, rate limit, reuso de refresh token. |
 
@@ -436,9 +451,11 @@ GitHub Actions
 |---|---|---|
 | 0 | 1 | Descubrimiento, catálogo real, umbrales, zonas horarias, validación de copy. |
 | 1 | 2–4 | Auth, usuarios, catálogo, sellado firmado, app empleado (apertura/entrada/cierre). |
-| 2 | 4–6 | Auditoría, alertas, WhatsApp, PWA del jefe (Inicio, Inventario, Alertas, Equipo). |
+| 2 | 4–6 | Auditoría, alertas, WhatsApp, PWA del gerente (Inicio, Inventario, Reportes, Alertas, Equipo) y del empleado (Conteo, Mis envíos). |
 | 3 | 6–8 | Pedidos sugeridos, semáforo, auditoría general, centro de notificaciones. |
 | 4 | 8–10 | Offline robusto, fotos de evidencia, reportes exportables, hardening y piloto. |
 | 5 | 10–12 | Ajustes con datos reales, tolerancias, entrenamiento, lanzamiento. |
+
+**Estado real a diciembre de 2026:** están implementados auth, usuarios, catálogo, sellado firmado, auditoría/alertas, notificaciones, dashboard, PWA de empleado (Conteo/Mis envíos) y gerente (Inicio/Inventario/Reportes/Alertas/Equipo), perfil propio y WhatsApp directo por `wa.me`. Quedan pendientes o en standby: pedidos sugeridos, auditoría general, cola offline robusta, fotos de evidencia, exportables, envío real de alertas por Meta Cloud API y despliegue en nube.
 
 Ver detalle de riesgos, criterios de aceptación y operación en [`06-plan-entrega.md`](06-plan-entrega.md).

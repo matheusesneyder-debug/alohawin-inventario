@@ -1,11 +1,12 @@
 'use strict';
 
 /* ============================================================================
- * AlohaWin · PWA del Jefe
- * Cliente de la API real (/v1): sesión, dashboard, inventario, alertas y equipo.
+ * AlohaWin · PWA de inventario
+ * Cliente de la API real (/v1): conteos del empleado, reportes del gerente,
+ * dashboard, inventario, alertas, equipo y envío directo por WhatsApp.
  * ========================================================================== */
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 const STORAGE_KEYS = Object.freeze({
   session: 'alohawin.session.v1',
@@ -43,6 +44,39 @@ const DELIVERY_STATUS = {
   READ: { label: 'Leído', tone: 'green' },
   FAILED: { label: 'Falló', tone: 'red' },
   SKIPPED: { label: 'Omitido', tone: 'gray' },
+};
+
+const REPORT_TYPES = {
+  OPENING: {
+    label: 'Apertura',
+    icon: '🌅',
+    submit: 'Sellar apertura',
+    desc: 'Cuenta el stock al iniciar el día.',
+  },
+  ENTRY: {
+    label: 'Entrada',
+    icon: '📦',
+    submit: 'Sellar entrada',
+    desc: 'Registra la mercancía que entra al local.',
+  },
+  CLOSING: {
+    label: 'Cierre',
+    icon: '🌙',
+    submit: 'Sellar cierre',
+    desc: 'Cuenta el stock al cerrar y registra la merma.',
+  },
+  SPECIAL_AUDIT: {
+    label: 'Auditoría especial',
+    icon: '🔎',
+    submit: 'Sellar auditoría',
+    desc: 'Conteo solicitado por el Jefe.',
+  },
+};
+
+const REPORT_STATUS = {
+  SEALED: { label: 'Sellado', tone: 'green' },
+  DRAFT: { label: 'Borrador', tone: 'amber' },
+  VOIDED: { label: 'Anulado', tone: 'gray' },
 };
 
 const numberFmt = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
@@ -94,6 +128,19 @@ const els = {
   alertList: $('#alert-list'),
   teamSub: $('#team-sub'),
   teamList: $('#team-list'),
+  reportsSub: $('#reports-sub'),
+  reportFilters: $('#report-filters'),
+  reportList: $('#report-list'),
+  reportsRefresh: $('#reports-refresh'),
+  countSub: $('#count-sub'),
+  countStatus: $('#count-status'),
+  countActions: $('#count-actions'),
+  countRefresh: $('#count-refresh'),
+  countAvatarBtn: $('#count-avatar-btn'),
+  historySub: $('#history-sub'),
+  historyFilters: $('#history-filters'),
+  historyList: $('#history-list'),
+  historyRefresh: $('#history-refresh'),
   tabAlertBadge: $('#tab-alert-badge'),
   refreshBtn: $('#refresh-btn'),
   alertsRefresh: $('#alerts-refresh'),
@@ -133,9 +180,23 @@ const state = {
   users: [],
   scorecard: [],
   locations: [],
+  reports: [],
+  historyReports: [],
+  reportStatus: null,
+  activeReport: null,
+  reportRange: 'today',
+  historyRange: 'all',
   search: '',
   selectedCategory: 'ALL',
-  loading: { home: false, inventory: false, alerts: false, team: false },
+  loading: {
+    home: false,
+    inventory: false,
+    alerts: false,
+    team: false,
+    reports: false,
+    count: false,
+    history: false,
+  },
   installPrompt: null,
   installDismissed: false,
 };
@@ -191,7 +252,36 @@ function capitalize(text) {
 }
 
 function timeZone() {
-  return state.dashboard?.location?.timezone || 'America/Mexico_City';
+  return (
+    state.reportStatus?.location?.timezone ||
+    state.catalog?.location?.timezone ||
+    state.dashboard?.location?.timezone ||
+    'America/Mexico_City'
+  );
+}
+
+function newUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = (Math.random() * 16) | 0;
+    const value = character === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
+function addDays(dateString, delta) {
+  const value = new Date(`${dateString}T12:00:00Z`);
+  if (Number.isNaN(value.getTime())) return dateString;
+  value.setUTCDate(value.getUTCDate() + delta);
+  return value.toISOString().slice(0, 10);
+}
+
+function rangeQuery(range, businessDate) {
+  if (range === 'today') return { from: businessDate, to: businessDate };
+  if (range === '7d') return { from: addDays(businessDate, -6), to: businessDate };
+  return {};
 }
 
 function formatBusinessDate(dateString) {
@@ -405,6 +495,21 @@ function updateSessionUser(user) {
 
 function clearStoredSession() {
   state.session = null;
+  state.dashboard = null;
+  state.catalog = null;
+  state.reportStatus = null;
+  state.reports = [];
+  state.historyReports = [];
+  state.activeReport = null;
+  state.loading = {
+    home: false,
+    inventory: false,
+    alerts: false,
+    team: false,
+    reports: false,
+    count: false,
+    history: false,
+  };
   try {
     localStorage.removeItem(STORAGE_KEYS.session);
   } catch {
@@ -722,39 +827,29 @@ function showLogin() {
   window.setTimeout(() => els.loginUsername?.focus(), 150);
 }
 
+function allowedScreens(role) {
+  if (role === 'MANAGER') return ['home', 'inventory', 'reports', 'alerts', 'team'];
+  return ['count', 'history'];
+}
+
+function configureRoleTabs(role) {
+  $$('.tab', els.tabbar).forEach((tab) => {
+    tab.hidden = tab.dataset.role !== role;
+    tab.classList.remove('active');
+    tab.removeAttribute('aria-current');
+  });
+}
+
 function enterApp(user) {
   if (!user) return;
   updateSessionUser(user);
-  if (user.role !== 'MANAGER') {
-    showEmployeeNotice(user);
-    return;
-  }
   els.loginOverlay.hidden = true;
   els.tabbar.hidden = false;
+  configureRoleTabs(user.role);
   els.avatarBtn.textContent = initials(user.fullName);
+  if (els.countAvatarBtn) els.countAvatarBtn.textContent = initials(user.fullName);
   els.homeGreeting.textContent = greeting(user.fullName);
   maybeShowInstallBanner();
-}
-
-function showEmployeeNotice(user) {
-  els.loginOverlay.hidden = true;
-  els.tabbar.hidden = true;
-  closeSheet();
-  openModal({
-    title: 'Esta app es del Jefe',
-    subtitle: `${user.fullName} · cuenta de Empleado`,
-    body: `<p class="form-hint">La versión instalable del panel está pensada para el dueño. Tu cuenta de Empleado servirá para la app de conteos. Pide al dueño que use su cuenta en este iPhone.</p>`,
-    actions: [
-      {
-        label: 'Cerrar sesión',
-        variant: 'btn-primary',
-        onClick: async (close) => {
-          close();
-          await logout();
-        },
-      },
-    ],
-  });
 }
 
 async function login(username, password) {
@@ -809,15 +904,20 @@ async function logout() {
 }
 
 function initialScreen() {
+  const role = state.session?.user?.role;
+  const allowed = allowedScreens(role);
   const fromQuery = new URLSearchParams(window.location.search).get('screen');
-  if (['home', 'inventory', 'alerts', 'team'].includes(fromQuery)) return fromQuery;
-  return 'home';
+  if (fromQuery && allowed.includes(fromQuery)) return fromQuery;
+  return role === 'MANAGER' ? 'home' : 'count';
 }
 
 /* ------------------------------- Navegación ------------------------------- */
 
 function go(screen, { skipLoad = false } = {}) {
-  const target = ['home', 'inventory', 'alerts', 'team'].includes(screen) ? screen : 'home';
+  const role = state.session?.user?.role;
+  const allowed = allowedScreens(role);
+  const fallback = role === 'MANAGER' ? 'home' : 'count';
+  const target = allowed.includes(screen) ? screen : fallback;
   state.screen = target;
 
   $$('.screen').forEach((section) => {
@@ -842,6 +942,9 @@ function loadScreen(screen) {
   if (screen === 'inventory') return loadInventory();
   if (screen === 'alerts') return loadAlerts();
   if (screen === 'team') return loadTeam();
+  if (screen === 'reports') return loadReports();
+  if (screen === 'count') return loadCountStatus();
+  if (screen === 'history') return loadHistory();
   return Promise.resolve();
 }
 
@@ -1838,6 +1941,7 @@ async function openAccountSheet(highlightPassword = false) {
   if (!me) return;
 
   const locations = (me.locations || []).map((location) => location.name).join(', ') || 'Sin sucursal';
+  const isManager = me.role === 'MANAGER';
   openSheet(
     'Mi cuenta',
     'Perfil, WhatsApp y seguridad',
@@ -1858,7 +1962,7 @@ async function openAccountSheet(highlightPassword = false) {
           <input class="input" name="fullName" value="${escapeHtml(me.fullName)}" maxlength="120" required />
         </label>
         <label class="field">
-          <span>WhatsApp</span>
+          <span>${isManager ? 'WhatsApp del gerente' : 'Tu WhatsApp'}</span>
           <input class="input" name="phone" value="${escapeHtml(me.phone || '')}" maxlength="40" inputmode="tel" placeholder="+52 1 55 1234 5678" />
         </label>
       </div>
@@ -1866,7 +1970,11 @@ async function openAccountSheet(highlightPassword = false) {
         <input type="checkbox" name="whatsappAlertsEnabled" ${me.whatsappAlertsEnabled ? 'checked' : ''} />
         <span>Recibir alertas críticas por WhatsApp</span>
       </label>
-      <p class="form-hint">Sin un número con lada internacional no se pueden enviar alertas por WhatsApp.</p>
+      <p class="form-hint">${
+        isManager
+          ? 'Con este número los empleados te envían los reportes por WhatsApp y recibes las alertas críticas.'
+          : 'Opcional. El reporte se envía al WhatsApp del gerente; tu número solo se usa para alertas.'
+      } Usa lada internacional; ejemplo: +52 55 1234 5678.</p>
       <p class="form-error" hidden></p>
       <button class="btn btn-primary btn-block" type="submit">Guardar mis datos</button>
     </form>
@@ -1895,7 +2003,7 @@ async function openAccountSheet(highlightPassword = false) {
 
     <div class="divider"></div>
     <div class="button-stack">
-      <button class="btn btn-ghost" type="button" id="whatsapp-status-btn">Estado de WhatsApp</button>
+      ${isManager ? '<button class="btn btn-ghost" type="button" id="whatsapp-status-btn">Estado de WhatsApp</button>' : ''}
       <button class="btn btn-ghost btn-danger" type="button" id="logout-btn">Cerrar sesión</button>
     </div>
     <p class="form-hint">AlohaWin v${APP_VERSION} · ${escapeHtml(API_BASE)}</p>`,
@@ -1915,7 +2023,7 @@ async function openAccountSheet(highlightPassword = false) {
     submit.disabled = true;
     submit.textContent = 'Guardando…';
     try {
-      const updated = await request(`/users/${me.id}`, {
+      const updated = await request('/me', {
         method: 'PATCH',
         body: {
           fullName,
@@ -1926,6 +2034,7 @@ async function openAccountSheet(highlightPassword = false) {
       updateSessionUser(updated);
       enterApp(updated);
       closeSheet();
+      if (state.screen === 'count' && state.reportStatus) renderCount();
       toast('Datos guardados.');
     } catch (error) {
       showFormError(errorBox, friendlyError(error));
@@ -2036,6 +2145,729 @@ async function openWhatsAppStatus() {
   $('#whatsapp-refresh')?.addEventListener('click', () => openWhatsAppStatus());
 }
 
+/* --------------------------- Conteo del empleado --------------------------- */
+
+async function ensureCountCatalog(force = false) {
+  if (!force && state.catalog?.beverages?.length) return state.catalog;
+  const catalog = await request('/catalog');
+  state.catalog = catalog;
+  state.categories = catalog.categories || [];
+  state.suppliers = catalog.suppliers || [];
+  return catalog;
+}
+
+async function loadCountStatus() {
+  if (state.loading.count) return;
+  state.loading.count = true;
+  if (!state.reportStatus) {
+    els.countStatus.innerHTML = `<div class="empty-state small"><span class="emoji">⏳</span><p>Revisando la jornada…</p></div>`;
+    els.countActions.innerHTML = '';
+  }
+  try {
+    const [status] = await Promise.all([request('/reports/status'), ensureCountCatalog()]);
+    state.reportStatus = status;
+    renderCount();
+  } catch (error) {
+    if (error?.status !== 401) renderError(els.countStatus, error, 'count');
+  } finally {
+    state.loading.count = false;
+  }
+}
+
+function renderCount() {
+  const status = state.reportStatus;
+  if (!status) return;
+  const user = state.session?.user;
+  const location = status.location || {};
+  const progress = status.progress || {};
+  const openingDone = Boolean(progress.openingDone);
+  const closingDone = Boolean(progress.closingDone);
+  const entriesCount = Number(progress.entriesCount || 0);
+  const doneBase = (openingDone ? 1 : 0) + (closingDone ? 1 : 0);
+
+  els.countSub.textContent = `${location.name || 'Sucursal'} · ${formatBusinessDate(status.businessDate)}`;
+  if (els.countAvatarBtn) els.countAvatarBtn.textContent = initials(user?.fullName);
+
+  els.countStatus.innerHTML = `
+    <section class="count-hero">
+      <div class="count-hero-top">
+        <span class="eyebrow">Jornada de hoy</span>
+        <span class="count-hero-date">${escapeHtml(formatBusinessDate(status.businessDate))}</span>
+      </div>
+      <h2>${escapeHtml(greeting(user?.fullName))}</h2>
+      <p>${escapeHtml(location.name || 'Sucursal')} · ${doneBase} de 2 conteos base listos</p>
+      <div class="count-progress">
+        <div class="count-progress-item ${openingDone ? 'is-done' : ''}">
+          <span>Apertura</span><strong>${openingDone ? 'Lista' : 'Pendiente'}</strong>
+        </div>
+        <div class="count-progress-item ${entriesCount > 0 ? 'is-done' : ''}">
+          <span>Entradas</span><strong>${fmtInt(entriesCount)} hoy</strong>
+        </div>
+        <div class="count-progress-item ${closingDone ? 'is-done' : ''}">
+          <span>Cierre</span><strong>${closingDone ? 'Listo' : 'Pendiente'}</strong>
+        </div>
+      </div>
+    </section>`;
+
+  const options = [
+    {
+      type: 'OPENING',
+      tone: openingDone ? 'green' : 'amber',
+      statusText: openingDone ? 'Registrada hoy' : 'Pendiente',
+      disabled: openingDone,
+      buttonLabel: openingDone ? 'Apertura ya registrada' : 'Iniciar apertura',
+      note: openingDone ? 'Ya hay una apertura sellada para hoy.' : REPORT_TYPES.OPENING.desc,
+    },
+    {
+      type: 'ENTRY',
+      tone: entriesCount > 0 ? 'green' : 'blue',
+      statusText: `${fmtInt(entriesCount)} hoy`,
+      disabled: false,
+      buttonLabel: 'Registrar entrada',
+      note: REPORT_TYPES.ENTRY.desc,
+    },
+    {
+      type: 'CLOSING',
+      tone: closingDone ? 'green' : openingDone ? 'amber' : 'gray',
+      statusText: closingDone ? 'Registrado hoy' : openingDone ? 'Pendiente' : 'Requiere apertura',
+      disabled: closingDone || !openingDone,
+      buttonLabel: closingDone
+        ? 'Cierre ya registrado'
+        : !openingDone
+          ? 'Primero registra la apertura'
+          : 'Iniciar cierre',
+      note: !openingDone
+        ? 'El cierre se habilita cuando exista la apertura de hoy.'
+        : REPORT_TYPES.CLOSING.desc,
+    },
+  ];
+
+  els.countActions.innerHTML = options
+    .map((option) => {
+      const meta = REPORT_TYPES[option.type];
+      return `
+        <article class="count-option ${option.disabled ? 'is-disabled' : ''}">
+          <div class="count-option-head">
+            <span class="count-option-icon">${meta.icon}</span>
+            <div class="count-option-copy">
+              <strong>${escapeHtml(meta.label)}</strong>
+              <span>${escapeHtml(option.note)}</span>
+            </div>
+            <span class="status-pill ${option.tone}">${escapeHtml(option.statusText)}</span>
+          </div>
+          <button class="btn ${option.type === 'ENTRY' ? 'btn-primary' : 'btn-soft'} btn-block" type="button" data-count-type="${option.type}" ${option.disabled ? 'disabled' : ''}>${escapeHtml(option.buttonLabel)}</button>
+        </article>`;
+    })
+    .join('');
+}
+
+function countItemHtml(type, beverage) {
+  const unit = beverage.unitLabel || 'unidad';
+  const search = `${beverage.name} ${beverage.sku} ${beverage.categoryName || ''}`.toLowerCase();
+  return `
+    <div class="count-item" data-beverage-id="${escapeHtml(beverage.id)}" data-search="${escapeHtml(search)}">
+      <div class="count-item-head">
+        <span class="product-emoji">🥤</span>
+        <div class="count-item-copy">
+          <strong>${escapeHtml(beverage.name)}</strong>
+          <span>${escapeHtml(beverage.sku)} · ${escapeHtml(unit)}</span>
+        </div>
+      </div>
+      <div class="count-item-inputs ${type === 'CLOSING' ? 'has-waste' : ''}">
+        <label class="count-qty">
+          <span>Cantidad</span>
+          <input class="input" type="number" inputmode="decimal" min="0" step="any" placeholder="0"
+            data-qty-input data-beverage-id="${escapeHtml(beverage.id)}" aria-label="Cantidad de ${escapeHtml(beverage.name)}" />
+        </label>
+        ${
+          type === 'CLOSING'
+            ? `<label class="count-qty">
+                <span>Merma</span>
+                <input class="input" type="number" inputmode="decimal" min="0" step="any" placeholder="0"
+                  data-waste-input data-beverage-id="${escapeHtml(beverage.id)}" aria-label="Merma de ${escapeHtml(beverage.name)}" />
+              </label>`
+            : ''
+        }
+      </div>
+    </div>`;
+}
+
+function countFormHtml(type, beverages, catalog, status) {
+  const meta = REPORT_TYPES[type];
+  const suppliers = (catalog.suppliers || []).filter((supplier) => supplier.isActive !== false);
+  const supplierOptions = [
+    '<option value="">Sin proveedor</option>',
+    ...suppliers.map(
+      (supplier) => `<option value="${escapeHtml(supplier.id)}">${escapeHtml(supplier.name)}</option>`,
+    ),
+  ].join('');
+  return `
+    <form class="form count-form" id="count-form" novalidate>
+      <div class="count-form-banner">
+        <span class="count-option-icon small">${meta.icon}</span>
+        <p>${escapeHtml(meta.desc)} Escribe solo los productos que contaste; deja vacío lo que no aplica.</p>
+      </div>
+      <label class="search-box count-search">
+        <svg><use href="#i-search"/></svg>
+        <input id="count-search" type="search" placeholder="Buscar producto por nombre o SKU" autocomplete="off" />
+      </label>
+      ${
+        type === 'ENTRY'
+          ? `<div class="form-grid">
+              <label class="field">
+                <span>Proveedor (opcional)</span>
+                <select class="input" name="supplierId">${supplierOptions}</select>
+              </label>
+              <label class="field">
+                <span>Factura o remisión</span>
+                <input class="input" name="invoiceRef" maxlength="80" placeholder="Folio opcional" autocomplete="off" />
+              </label>
+            </div>`
+          : ''
+      }
+      <div class="count-items" id="count-items">
+        ${beverages.map((beverage) => countItemHtml(type, beverage)).join('')}
+      </div>
+      <div class="empty-state small" id="count-no-results" hidden><p>No hay productos con esa búsqueda.</p></div>
+      <label class="field">
+        <span>Notas (opcional)</span>
+        <textarea class="input" name="notes" rows="2" maxlength="2000" placeholder="${
+          type === 'CLOSING' ? 'Ej. merma por producto vencido' : 'Observaciones del conteo'
+        }"></textarea>
+      </label>
+      <p class="form-hint">Sucursal: <strong>${escapeHtml(status.location?.name || '—')}</strong> · Fecha: <strong>${escapeHtml(
+        formatBusinessDate(status.businessDate),
+      )}</strong></p>
+      <p class="form-error" hidden></p>
+      <div class="sheet-footer button-stack">
+        <button class="btn btn-primary btn-block" type="submit">${escapeHtml(meta.submit)}</button>
+        <button class="btn btn-ghost btn-block" type="button" id="count-cancel">Cancelar</button>
+      </div>
+    </form>`;
+}
+
+async function openCountSheet(type) {
+  const meta = REPORT_TYPES[type];
+  if (!meta || type === 'SPECIAL_AUDIT') return;
+  if (state.session?.user?.role !== 'EMPLOYEE') {
+    toast('Solo los empleados registran conteos.');
+    return;
+  }
+
+  openSheet(
+    meta.label,
+    'Preparando la hoja de conteo…',
+    `<div class="empty-state small"><span class="emoji">⏳</span><p>Cargando productos…</p></div>`,
+  );
+
+  let status;
+  let catalog;
+  try {
+    [status, catalog] = await Promise.all([
+      request('/reports/status'),
+      ensureCountCatalog(true),
+    ]);
+    state.reportStatus = status;
+  } catch (error) {
+    if (error?.status === 401) return;
+    closeSheet();
+    toast(friendlyError(error));
+    return;
+  }
+
+  const progress = status.progress || {};
+  if (type === 'OPENING' && progress.openingDone) {
+    closeSheet();
+    toast('La apertura de hoy ya está registrada.');
+    renderCount();
+    return;
+  }
+  if (type === 'CLOSING' && progress.closingDone) {
+    closeSheet();
+    toast('El cierre de hoy ya está registrado.');
+    renderCount();
+    return;
+  }
+  if (type === 'CLOSING' && !progress.openingDone) {
+    closeSheet();
+    toast('Primero registra la apertura de hoy.');
+    renderCount();
+    return;
+  }
+
+  const beverages = (catalog.beverages || []).filter((beverage) => beverage.isActive);
+  if (!beverages.length) {
+    closeSheet();
+    toast('No hay productos activos en el catálogo.');
+    return;
+  }
+
+  const subtitle = `${status.location?.name || 'Sucursal'} · ${formatBusinessDate(status.businessDate)}`;
+  openSheet(meta.label, subtitle, countFormHtml(type, beverages, catalog, status));
+
+  const form = $('#count-form');
+  if (!form) return;
+  const errorBox = form.querySelector('.form-error');
+  const search = $('#count-search');
+  const noResults = $('#count-no-results');
+  let clientUuid = newUuid();
+
+  search?.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    $$('.count-item', form).forEach((item) => {
+      const match = !query || (item.dataset.search || '').includes(query);
+      item.hidden = !match;
+      if (match) visible += 1;
+    });
+    if (noResults) noResults.hidden = visible > 0;
+  });
+
+  $('#count-cancel')?.addEventListener('click', closeSheet);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    errorBox.hidden = true;
+
+    const data = new FormData(form);
+    const notes = String(data.get('notes') || '').trim();
+    const supplierId = type === 'ENTRY' ? String(data.get('supplierId') || '') : '';
+    const invoiceRef = type === 'ENTRY' ? String(data.get('invoiceRef') || '').trim() : '';
+    const items = [];
+
+    for (const itemEl of $$('.count-item', form)) {
+      const beverageId = itemEl.dataset.beverageId;
+      const qtyEl = $('[data-qty-input]', itemEl);
+      const wasteEl = $('[data-waste-input]', itemEl);
+      const qtyRaw = qtyEl ? qtyEl.value.trim() : '';
+      const wasteRaw = wasteEl ? wasteEl.value.trim() : '';
+      if (!qtyRaw && (!wasteRaw || Number(wasteRaw) === 0)) continue;
+
+      const quantity = qtyRaw === '' ? 0 : Number(qtyRaw);
+      const wasteQuantity = wasteRaw === '' ? 0 : Number(wasteRaw);
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        return showFormError(errorBox, 'Las cantidades deben ser números mayores o iguales a cero.');
+      }
+      if (!Number.isFinite(wasteQuantity) || wasteQuantity < 0) {
+        return showFormError(errorBox, 'La merma debe ser un número mayor o igual a cero.');
+      }
+      if (type === 'ENTRY' && quantity <= 0) continue;
+
+      const beverage = beverages.find((item) => item.id === beverageId);
+      items.push({
+        beverageId,
+        quantity,
+        wasteQuantity: type === 'CLOSING' ? wasteQuantity : 0,
+        unitLabel: beverage?.unitLabel || null,
+      });
+    }
+
+    if (!items.length) {
+      return showFormError(
+        errorBox,
+        type === 'ENTRY'
+          ? 'Registra al menos un producto con cantidad mayor a cero.'
+          : 'Escribe la cantidad de al menos un producto.',
+      );
+    }
+
+    const payload = {
+      clientUuid,
+      type,
+      locationId: status.locationId,
+      businessDate: status.businessDate,
+      deviceId: getDeviceId(),
+      appVersion: APP_VERSION,
+      notes: notes || null,
+      items,
+    };
+    if (type === 'ENTRY') {
+      payload.supplierId = supplierId || null;
+      payload.invoiceRef = invoiceRef || null;
+    }
+
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    submit.textContent = 'Sellando…';
+    try {
+      const sealed = await request('/reports/seal', { method: 'POST', body: payload });
+      state.reportStatus = null;
+      toast(type === 'CLOSING' ? 'Cierre sellado y guardado.' : 'Reporte sellado y guardado.');
+      await loadCountStatus();
+      await openReportDetail(sealed.id, { justSealed: true });
+    } catch (error) {
+      showFormError(errorBox, friendlyError(error));
+      submit.disabled = false;
+      submit.textContent = meta.submit;
+      if (error?.code === 'OPENING_REQUIRED' || error?.code === 'REPORT_ALREADY_SEALED') {
+        state.reportStatus = null;
+        loadCountStatus();
+      }
+    }
+  });
+}
+
+async function loadHistory() {
+  if (state.loading.history) return;
+  state.loading.history = true;
+  renderLoading(els.historyList, 'Revisando tus envíos…');
+  try {
+    const status = await request('/reports/status');
+    state.reportStatus = status;
+    const query = new URLSearchParams({
+      limit: '100',
+      ...rangeQuery(state.historyRange, status.businessDate),
+    });
+    const data = await request(`/reports?${query.toString()}`);
+    state.historyReports = data.reports || [];
+    renderHistory();
+  } catch (error) {
+    if (error?.status !== 401) renderError(els.historyList, error, 'history');
+  } finally {
+    state.loading.history = false;
+  }
+}
+
+function reportCardHtml(report, { showEmployee = false } = {}) {
+  const meta = REPORT_TYPES[report.type] || { label: report.type, icon: '📋' };
+  const itemsLabel = `${fmtInt(report.itemsCount)} producto${Number(report.itemsCount) === 1 ? '' : 's'}`;
+  return `
+    <article class="report-card-wrap">
+      <button class="report-card" type="button" data-report-id="${escapeHtml(report.id)}">
+        <span class="report-type-icon">${meta.icon}</span>
+        <span class="report-card-main">
+          <span class="report-card-top">
+            <strong>${escapeHtml(meta.label)}</strong>
+            ${statusPill(report.status, REPORT_STATUS)}
+          </span>
+          <span class="report-card-meta">${escapeHtml(formatBusinessDate(report.businessDate))} · ${escapeHtml(formatTime(report.sealedAt))}</span>
+          <span class="report-card-meta">${
+            showEmployee ? `${escapeHtml(report.employee?.fullName || 'Empleado')} · ` : ''
+          }${itemsLabel} · ${fmtQty(report.totalUnits)} unidades</span>
+        </span>
+        <span class="chev">›</span>
+      </button>
+    </article>`;
+}
+
+function renderHistory() {
+  $$('.seg', els.historyFilters).forEach((button) => {
+    const active = button.dataset.historyRange === state.historyRange;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const reports = state.historyReports || [];
+  els.historySub.textContent = reports.length
+    ? `${fmtInt(reports.length)} reporte${reports.length === 1 ? '' : 's'} sellado${reports.length === 1 ? '' : 's'}`
+    : 'Tus conteos sellados';
+
+  if (!reports.length) {
+    els.historyList.innerHTML = `
+      <div class="empty-state">
+        <span class="emoji">📋</span>
+        <h3>Sin envíos en este periodo</h3>
+        <p>${
+          state.historyRange === 'all'
+            ? 'Cuando selles un conteo aparecerá aquí con su botón de WhatsApp.'
+            : 'Cambia el filtro o registra un conteo nuevo.'
+        }</p>
+        <button class="btn btn-primary" type="button" data-go="count">Ir a Conteo</button>
+      </div>`;
+    return;
+  }
+
+  els.historyList.innerHTML = reports.map((report) => reportCardHtml(report)).join('');
+}
+
+/* ---------------------------- Reportes del Jefe ---------------------------- */
+
+async function loadReports() {
+  if (state.loading.reports) return;
+  state.loading.reports = true;
+  renderLoading(els.reportList, 'Buscando reportes sellados…');
+  try {
+    const status = await request('/reports/status');
+    state.reportStatus = status;
+    const query = new URLSearchParams({
+      limit: '100',
+      ...rangeQuery(state.reportRange, status.businessDate),
+    });
+    const data = await request(`/reports?${query.toString()}`);
+    state.reports = data.reports || [];
+    renderReports();
+  } catch (error) {
+    if (error?.status !== 401) renderError(els.reportList, error, 'reports');
+  } finally {
+    state.loading.reports = false;
+  }
+}
+
+function renderReports() {
+  $$('.seg', els.reportFilters).forEach((button) => {
+    const active = button.dataset.reportRange === state.reportRange;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const reports = state.reports || [];
+  const businessDate = state.reportStatus?.businessDate;
+  els.reportsSub.textContent = reports.length
+    ? `${fmtInt(reports.length)} reporte${reports.length === 1 ? '' : 's'} recibido${reports.length === 1 ? '' : 's'}`
+    : 'Conteos sellados por fecha';
+
+  if (!reports.length) {
+    els.reportList.innerHTML = `
+      <div class="empty-state">
+        <span class="emoji">🧾</span>
+        <h3>Sin reportes en este periodo</h3>
+        <p>Los conteos que sellen los empleados aparecerán aquí con su fecha, sello y botón de WhatsApp.</p>
+      </div>`;
+    return;
+  }
+
+  const groups = new Map();
+  reports.forEach((report) => {
+    if (!groups.has(report.businessDate)) groups.set(report.businessDate, []);
+    groups.get(report.businessDate).push(report);
+  });
+
+  els.reportList.innerHTML = [...groups.entries()]
+    .map(([date, items]) => `
+      <div class="report-date-group">
+        <div class="report-date-head">
+          <span>${date === businessDate ? 'Hoy · ' : ''}${escapeHtml(formatBusinessDate(date))}</span>
+          <small>${fmtInt(items.length)} reporte${items.length === 1 ? '' : 's'}</small>
+        </div>
+        ${items.map((report) => reportCardHtml(report, { showEmployee: true })).join('')}
+      </div>`)
+    .join('');
+}
+
+/* ----------------------- Detalle, sello y WhatsApp ------------------------ */
+
+function buildReportText(report) {
+  const meta = REPORT_TYPES[report.type] || { label: report.type };
+  const items = report.items || [];
+  const totalQty = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const totalWaste = items.reduce((sum, item) => sum + Number(item.wasteQuantity || 0), 0);
+  const lines = [
+    '*AlohaWin · Reporte de inventario*',
+    `Sucursal: ${report.location?.name || '—'}`,
+    `Fecha: ${formatBusinessDate(report.businessDate)} (${report.businessDate})`,
+    `Tipo: ${meta.label}`,
+    `Empleado: ${report.employee?.fullName || '—'}`,
+    `Sellado: ${formatDateTime(report.sealedAt)}`,
+    `Folio: ${String(report.id || '').slice(0, 8).toUpperCase()}`,
+    '',
+    '*Productos*',
+  ];
+
+  items.forEach((item) => {
+    const unit = item.unitLabel ? ` ${item.unitLabel}` : '';
+    const waste =
+      Number(item.wasteQuantity) > 0 ? ` · merma ${fmtQty(item.wasteQuantity)}` : '';
+    lines.push(`• ${item.name}: ${fmtQty(item.quantity)}${unit}${waste}`);
+  });
+
+  lines.push('', `Total unidades: ${fmtQty(totalQty)}`);
+  if (totalWaste > 0) lines.push(`Merma total: ${fmtQty(totalWaste)}`);
+  if (report.invoiceRef) lines.push(`Factura/remisión: ${report.invoiceRef}`);
+  if (report.notes) lines.push('', `Notas: ${report.notes}`);
+  lines.push('', `Sello: ${String(report.contentHash || '').slice(0, 16)}…`);
+  return lines.join('\n');
+}
+
+function whatsappUrl(recipient, text) {
+  const digits = String(recipient?.waPhone || recipient?.phone || '').replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+async function openReportDetail(reportId, { justSealed = false } = {}) {
+  openSheet(
+    justSealed ? 'Reporte sellado' : 'Reporte',
+    'Leyendo el detalle…',
+    `<div class="empty-state small"><span class="emoji">⏳</span><p>Cargando reporte…</p></div>`,
+  );
+
+  let report;
+  let recipients = [];
+  try {
+    report = await request(`/reports/${reportId}`);
+    const recipientsQuery = report.location?.id
+      ? `?locationId=${encodeURIComponent(report.location.id)}`
+      : '';
+    const recipientsResponse = await request(`/whatsapp/recipients${recipientsQuery}`).catch(
+      (error) => {
+        if (error?.status === 401) throw error;
+        return { recipients: [] };
+      },
+    );
+    recipients = recipientsResponse.recipients || [];
+  } catch (error) {
+    if (error?.status === 401) return;
+    closeSheet();
+    toast(friendlyError(error));
+    return;
+  }
+
+  const meta = REPORT_TYPES[report.type] || { label: report.type, icon: '📋' };
+  const canVerify = state.session?.user?.role === 'MANAGER';
+  const text = buildReportText(report);
+  state.activeReport = { report, recipients, text };
+  const items = report.items || [];
+  const totalQty = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const totalWaste = items.reduce((sum, item) => sum + Number(item.wasteQuantity || 0), 0);
+
+  const recipientBlock = recipients.length
+    ? `
+      ${
+        recipients.length > 1
+          ? `<label class="field">
+              <span>¿A qué gerente?</span>
+              <select class="input" id="wa-recipient">
+                ${recipients
+                  .map(
+                    (recipient, index) =>
+                      `<option value="${index}">${escapeHtml(recipient.fullName)} · ${escapeHtml(recipient.phone)}</option>`,
+                  )
+                  .join('')}
+              </select>
+            </label>`
+          : ''
+      }
+      <a class="btn btn-whatsapp btn-block" id="wa-send" href="${escapeHtml(
+        whatsappUrl(recipients[0], text),
+      )}" target="_blank" rel="noopener">
+        <svg><use href="#i-whatsapp"/></svg>
+        <span>Abrir WhatsApp de ${escapeHtml(recipients[0].fullName)}</span>
+      </a>
+      <p class="form-hint" id="wa-hint">Se abrirá WhatsApp con el mensaje ya escrito; solo pulsa enviar.</p>`
+    : `<p class="wa-warning">El gerente aún no tiene un número de WhatsApp configurado. Pídele que lo agregue en <strong>Mi cuenta</strong>.</p>`;
+
+  const body = `
+    ${
+      justSealed
+        ? `<div class="sealed-banner">
+            <span>✓</span>
+            <div>
+              <strong>Reporte sellado y guardado en el servidor</strong>
+              <small>${escapeHtml(formatDateTime(report.sealedAt))}</small>
+            </div>
+          </div>`
+        : ''
+    }
+    <div class="detail-meta-grid">
+      <div><span>Sucursal</span><strong>${escapeHtml(report.location?.name || '—')}</strong></div>
+      <div><span>Fecha</span><strong>${escapeHtml(formatBusinessDate(report.businessDate))}</strong></div>
+      <div><span>Empleado</span><strong>${escapeHtml(report.employee?.fullName || '—')}</strong></div>
+      <div><span>Sellado</span><strong>${escapeHtml(formatDateTime(report.sealedAt) || '—')}</strong></div>
+      <div><span>Estado</span><span>${statusPill(report.status, REPORT_STATUS)}</span></div>
+      <div><span>Folio</span><strong>${escapeHtml(String(report.id || '').slice(0, 8).toUpperCase())}</strong></div>
+    </div>
+
+    <div class="whatsapp-panel">
+      <div class="whatsapp-panel-head">
+        <span class="whatsapp-icon"><svg><use href="#i-whatsapp"/></svg></span>
+        <div>
+          <strong>Enviar por WhatsApp</strong>
+          <span>El reporte va escrito y listo para enviar.</span>
+        </div>
+      </div>
+      ${recipientBlock}
+      <button class="btn btn-ghost btn-block" type="button" id="copy-report">Copiar texto del reporte</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-mini-head">
+      <h3 class="mini-title">Productos (${fmtInt(items.length)})</h3>
+      <span>${fmtQty(totalQty)} unidades${totalWaste > 0 ? ` · ${fmtQty(totalWaste)} merma` : ''}</span>
+    </div>
+    <div class="detail-items">
+      ${items
+        .map(
+          (item) => `
+          <div class="detail-item">
+            <div class="detail-item-main">
+              <strong>${escapeHtml(item.name)}</strong>
+              <span>${escapeHtml(item.sku)}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</span>
+            </div>
+            <div class="detail-item-qty">
+              <strong>${fmtQty(item.quantity)}</strong>
+              <span>${escapeHtml(item.unitLabel || 'unidad')}</span>
+              ${Number(item.wasteQuantity) > 0 ? `<small>Merma ${fmtQty(item.wasteQuantity)}</small>` : ''}
+            </div>
+          </div>`,
+        )
+        .join('')}
+    </div>
+    ${report.notes ? `<div class="detail-notes"><span>Notas</span><p>${escapeHtml(report.notes)}</p></div>` : ''}
+    ${report.invoiceRef ? `<div class="detail-notes"><span>Factura / remisión</span><p>${escapeHtml(report.invoiceRef)}</p></div>` : ''}
+
+    <div class="seal-box">
+      <div class="seal-head">
+        <div>
+          <span>Sello de integridad</span>
+          <strong>${escapeHtml(report.signatureAlg || 'Ed25519')}</strong>
+        </div>
+        ${
+          canVerify
+            ? `<button class="btn btn-soft btn-small" type="button" id="verify-report">Verificar sello</button>`
+            : ''
+        }
+      </div>
+      <code class="hash-code">${escapeHtml(report.contentHash || '—')}</code>
+      <div id="verify-result" class="verify-result" hidden></div>
+    </div>`;
+
+  openSheet(
+    justSealed ? 'Reporte sellado' : `Reporte de ${meta.label.toLowerCase()}`,
+    `${formatBusinessDate(report.businessDate)} · ${report.employee?.fullName || 'Empleado'}`,
+    body,
+  );
+
+  $('#wa-recipient')?.addEventListener('change', (event) => {
+    const index = Number(event.target.value) || 0;
+    const recipient = recipients[index] || recipients[0];
+    const link = $('#wa-send');
+    if (!link || !recipient) return;
+    link.href = whatsappUrl(recipient, text);
+    const label = link.querySelector('span');
+    if (label) label.textContent = `Abrir WhatsApp de ${recipient.fullName}`;
+  });
+
+  $('#copy-report')?.addEventListener('click', async () => {
+    const ok = await copyText(text);
+    toast(ok ? 'Texto del reporte copiado.' : 'No se pudo copiar. Intenta de nuevo.');
+  });
+
+  $('#verify-report')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const box = $('#verify-result');
+    if (!box) return;
+    button.disabled = true;
+    button.textContent = 'Verificando…';
+    try {
+      const result = await request(`/reports/${report.id}/verify`);
+      box.hidden = false;
+      box.className = `verify-result ${result.valid ? 'is-valid' : 'is-invalid'}`;
+      box.innerHTML = result.valid
+        ? `<strong>✓ Sello válido</strong><span>El contenido coincide con el hash y la firma es auténtica.</span>`
+        : `<strong>⚠ Sello no válido</strong><span>Hash: ${
+            result.contentHashMatches ? 'coincide' : 'no coincide'
+          } · Firma: ${result.signatureValid ? 'válida' : 'no válida'}.</span>`;
+    } catch (error) {
+      if (error?.status === 401) return;
+      box.hidden = false;
+      box.className = 'verify-result is-invalid';
+      box.innerHTML = `<strong>No se pudo verificar</strong><span>${escapeHtml(friendlyError(error))}</span>`;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Verificar sello';
+    }
+  });
+}
+
 /* ---------------------------- Instalación y SW ---------------------------- */
 
 function isStandalone() {
@@ -2075,14 +2907,14 @@ function openInstallGuide() {
             <li>Desliza y elige <strong>Añadir a pantalla de inicio</strong>.</li>
             <li>Toca <strong>Añadir</strong>. El ícono de AlohaWin quedará en tu iPhone.</li>
           </ol>
-          <p class="install-note">Las alertas críticas llegan por <strong>WhatsApp</strong>, incluso con la app cerrada o el teléfono bloqueado. No dependen de que la PWA esté abierta.</p>`
+          <p class="install-note">Los reportes sellados se comparten por <strong>WhatsApp</strong> con el botón del detalle. Instalar la PWA requiere abrir la página por HTTPS en Safari.</p>`
         : `<ol class="install-steps">
             <li>Abre esta página en <strong>Chrome</strong> o Edge.</li>
             <li>Toca el menú <strong>⋮</strong> del navegador.</li>
             <li>Elige <strong>Instalar aplicación</strong> o <strong>Añadir a pantalla de inicio</strong>.</li>
             <li>Confirma. AlohaWin se abrirá como app independiente.</li>
           </ol>
-          <p class="install-note">Las alertas críticas llegan por <strong>WhatsApp</strong>, aunque cierres la app.</p>`
+          <p class="install-note">Los reportes sellados se comparten por <strong>WhatsApp</strong> con el botón del detalle. Instálala en la PC central o por HTTPS en el celular.</p>`
     }`,
   );
 }
@@ -2103,7 +2935,7 @@ function setupInstall() {
   window.addEventListener('appinstalled', () => {
     state.installPrompt = null;
     els.installBanner.hidden = true;
-    toast('AlohaWin instalada en tu teléfono.');
+    toast('AlohaWin instalada.');
   });
 
   els.installOpen?.addEventListener('click', async () => {
@@ -2228,7 +3060,14 @@ function bindEvents() {
   els.addProduct?.addEventListener('click', () => openProductSheet(null));
   els.addUser?.addEventListener('click', () => openUserSheet(null));
   els.avatarBtn?.addEventListener('click', () => openAccountSheet());
+  els.countAvatarBtn?.addEventListener('click', () => openAccountSheet());
   els.homeAlert?.addEventListener('click', () => go('alerts'));
+  els.reportsRefresh?.addEventListener('click', () => loadReports());
+  els.countRefresh?.addEventListener('click', () => {
+    state.reportStatus = null;
+    loadCountStatus();
+  });
+  els.historyRefresh?.addEventListener('click', () => loadHistory());
 
   els.productSearch?.addEventListener('input', (event) => {
     state.search = event.target.value;
@@ -2270,6 +3109,32 @@ function bindEvents() {
       return;
     }
 
+    const reportRange = target.closest('[data-report-range]');
+    if (reportRange) {
+      state.reportRange = reportRange.dataset.reportRange;
+      loadReports();
+      return;
+    }
+
+    const historyRange = target.closest('[data-history-range]');
+    if (historyRange) {
+      state.historyRange = historyRange.dataset.historyRange;
+      loadHistory();
+      return;
+    }
+
+    const countType = target.closest('button[data-count-type]');
+    if (countType) {
+      openCountSheet(countType.dataset.countType);
+      return;
+    }
+
+    const reportCard = target.closest('[data-report-id]');
+    if (reportCard) {
+      openReportDetail(reportCard.dataset.reportId);
+      return;
+    }
+
     const product = target.closest('[data-product-id]');
     if (product) {
       openProductSheet(product.dataset.productId);
@@ -2295,6 +3160,9 @@ function bindEvents() {
       else if (screen === 'inventory') loadInventory(true);
       else if (screen === 'alerts') loadAlerts();
       else if (screen === 'team') loadTeam();
+      else if (screen === 'reports') loadReports();
+      else if (screen === 'count') loadCountStatus();
+      else if (screen === 'history') loadHistory();
     }
   });
 

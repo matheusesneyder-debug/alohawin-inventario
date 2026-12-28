@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppDeps } from '../../app.js';
+import { resolveLocation } from '../../lib/access.js';
 import type { AuthService } from '../../lib/auth-service.js';
 import { AppError } from '../../lib/errors.js';
 
@@ -136,6 +137,54 @@ export function registerNotificationRoutes(
       [body.token, request.authUser.id],
     );
     return { ok: true };
+  });
+
+  app.get('/v1/whatsapp/recipients', { preHandler: auth.authenticate }, async (request) => {
+    const query = z
+      .object({ locationId: z.string().uuid().optional() })
+      .parse(request.query ?? {});
+
+    const values: unknown[] = [];
+    const conditions = [
+      `r.code = 'MANAGER'`,
+      'u.is_active',
+      'u.phone IS NOT NULL',
+      `u.phone <> ''`,
+    ];
+
+    if (request.authUser.role === 'EMPLOYEE') {
+      const locationId = await resolveLocation(pool, request.authUser, query.locationId);
+      values.push(locationId);
+      conditions.push(`EXISTS (
+        SELECT 1 FROM user_locations ul
+         WHERE ul.user_id = u.id AND ul.location_id = $${values.length}
+      )`);
+    } else if (query.locationId) {
+      const locationId = await resolveLocation(pool, request.authUser, query.locationId);
+      values.push(locationId);
+      conditions.push(`EXISTS (
+        SELECT 1 FROM user_locations ul
+         WHERE ul.user_id = u.id AND ul.location_id = $${values.length}
+      )`);
+    }
+
+    const result = await pool.query<{ id: string; full_name: string; phone: string }>(
+      `SELECT u.id, u.full_name, u.phone
+         FROM users u
+         JOIN roles r ON r.id = u.role_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY u.full_name`,
+      values,
+    );
+
+    return {
+      recipients: result.rows.map((row) => ({
+        id: row.id,
+        fullName: row.full_name,
+        phone: row.phone,
+        waPhone: row.phone.replace(/\D/g, ''),
+      })),
+    };
   });
 
   app.get(
